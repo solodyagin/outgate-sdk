@@ -491,3 +491,46 @@ func TestServiceRenewSecurityReplacesOnlyFreshnessLease(t *testing.T) {
 	}
 	await(t, s.Done())
 }
+
+func TestAbruptTransportLossRetainsHandlerOwnership(t *testing.T) {
+	c, g := pair(t, false, nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var released atomic.Bool
+	defer func() {
+		if released.CompareAndSwap(false, true) {
+			close(release)
+		}
+	}()
+	s := start(t, c, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(entered); <-release }), Options{SecurityReady: true})
+	status(t, g, true)
+	h, err := quichttp.NewGateway(g)
+	must(t, err)
+	defer h.Close()
+	requestDone := make(chan error, 1)
+	go func() {
+		r, _ := http.NewRequestWithContext(t.Context(), "GET", "https://public.example.test/api", nil)
+		response, err := h.RoundTrip(r)
+		if response != nil {
+			_ = response.Body.Close()
+		}
+		requestDone <- err
+	}()
+	await(t, entered)
+	_ = g.Abort()
+	await(t, c.Done())
+	_ = await(t, requestDone)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	if err := s.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("abrupt loss released live handler", err)
+	}
+	select {
+	case <-s.Done():
+		t.Fatal("terminal cleanup abandoned handler")
+	default:
+	}
+	if released.CompareAndSwap(false, true) {
+		close(release)
+	}
+	await(t, s.Done())
+}

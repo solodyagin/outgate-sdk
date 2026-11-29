@@ -20,15 +20,19 @@ import (
 // Handler must include the deployment's signature/authorization middleware;
 // successful registration and a request ID alone do not authorize dispatch.
 type Service struct {
-	carrier *quiccontrol.Carrier
-	conn    *quic.Conn
-	server  *http3.Server
-	started atomic.Bool
-	gate    sync.Mutex
-	fenced  bool
-	ceiling uint64
-	active  int
-	idle    chan struct{}
+	carrier   *quiccontrol.Carrier
+	conn      *quic.Conn
+	server    *http3.Server
+	started   atomic.Bool
+	gate      sync.Mutex
+	fenced    bool
+	closed    bool
+	closeOnce sync.Once
+	closeDone chan struct{}
+	closeErr  error
+	ceiling   uint64
+	active    int
+	idle      chan struct{}
 }
 
 func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, error) {
@@ -46,9 +50,13 @@ func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, e
 	slots := make(chan struct{}, limits.MaxInflight)
 	idle := make(chan struct{})
 	close(idle)
-	s := &Service{carrier: carrier, conn: conn, idle: idle}
+	s := &Service{carrier: carrier, conn: conn, idle: idle, closeDone: make(chan struct{})}
 	s.server = &http3.Server{MaxHeaderBytes: limits.MaxHeaderBytes, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		s.gate.Lock()
+		if s.closed {
+			s.gate.Unlock()
+			panic(http.ErrAbortHandler)
+		}
 		id, err := requestID(req.Header)
 		if err == nil {
 			err = checkRequest(req, limits, true)
@@ -167,9 +175,39 @@ func (s *Service) Serve() error {
 	return err
 }
 
+// beginClose starts at most one cleanup task, even across repeated timed-out waits.
+func (s *Service) beginClose() {
+	s.closeOnce.Do(func() {
+		s.gate.Lock()
+		s.closed = true
+		s.gate.Unlock()
+		_ = s.carrier.Close()
+		go func() {
+			s.closeErr = s.server.Close()
+			close(s.closeDone)
+		}()
+	})
+}
+
+// Close stops transport and waits for HTTP/3 cleanup, including active handlers.
+// Use Shutdown to bound the caller's wait without abandoning cleanup ownership.
 func (s *Service) Close() error {
-	_ = s.carrier.Close()
-	return s.server.Close()
+	s.beginClose()
+	<-s.closeDone
+	return s.closeErr
+}
+
+// Shutdown closes transport and waits for actual cleanup. A canceled wait does
+// not release owners; retry before closing borrowed stores. At most one cleanup
+// task exists per Service, regardless of repeated or concurrent calls.
+func (s *Service) Shutdown(ctx context.Context) error {
+	s.beginClose()
+	select {
+	case <-s.closeDone:
+		return s.closeErr
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func requestID(headers http.Header) (uint64, error) {

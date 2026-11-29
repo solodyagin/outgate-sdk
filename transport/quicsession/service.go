@@ -293,7 +293,9 @@ func (s *Service) cleanup() {
 	default:
 		_ = s.carrier.Close()
 	}
-	_ = s.http.Close()
+	// Transport cancellation is immediate; terminal cleanup must nevertheless
+	// retain owners until handlers (including blocked security callbacks) return.
+	_ = s.http.Shutdown(context.Background())
 	s.workers.Wait()
 	s.probes.Wait()
 	s.mu.Lock()

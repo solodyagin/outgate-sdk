@@ -499,3 +499,41 @@ func TestInvalidMetadataAndRedirectDoNotDispatchTwice(t *testing.T) {
 		t.Fatal("redirect followed")
 	}
 }
+
+func TestShutdownRetainsHandlerAfterNativeClose(t *testing.T) {
+	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	defer once.Do(func() { close(release) })
+	g, s, _, _ := session(t, 2, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		close(entered)
+		<-r.Context().Done()
+		close(canceled)
+		<-release
+	}))
+	response, err := g.RoundTrip(request(t, t.Context(), "GET", "/owned", nil))
+	must(t, err)
+	defer response.Body.Close()
+	await(t, entered)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	if err := s.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("shutdown lost handler ownership", err)
+	}
+	await(t, canceled)
+	if s.Active() != 1 {
+		t.Fatal("native close manufactured capacity")
+	}
+	stopped := make(chan error, 2)
+	for range 2 {
+		go func() { stopped <- s.Shutdown(t.Context()) }()
+	}
+	once.Do(func() { close(release) })
+	must(t, await(t, stopped))
+	must(t, await(t, stopped))
+	if s.Active() != 0 {
+		t.Fatal("handler leaked")
+	}
+	must(t, s.Shutdown(t.Context()))
+}

@@ -28,3 +28,11 @@ python3 -B tests/verify_sbom.py
 ```
 
 Loopback tests используют verified mTLS и реальные HTTP/3 streams: SSE до EOF upload, carrier progress, exact Host/escaped URI/repeated fields, half-close, context cancellation, bounded admission с двух сторон, duplicate/malformed IDs, concurrent requests, reset без повторов GET/HEAD/OPTIONS/POST и отсутствие redirect follow. Authorization callback в этих тестах синтетический.
+
+`Service.Close` немедленно запрещает новое handler admission и закрывает
+transport и ждёт HTTP/3 cleanup, включая активные handlers. Для закрытия borrowed stores используйте
+`Service.Shutdown(ctx)`: он также закрывает transport и ждёт фактического возврата
+всех уже допущенных handlers. Отмена ожидания не освобождает owners; повтор с
+новым context разрешён. Закрытый carrier сам по себе не доказывает cleanup.
+На Service запускается не более одной cleanup-задачи даже при concurrent/repeated
+Shutdown; timeout не создаёт replacement workers. Это ожидание handler execution, не асинхронных app Read/Close после его возврата.
