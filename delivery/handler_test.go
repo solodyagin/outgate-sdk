@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -74,7 +75,10 @@ func TestHandlerDispatchAfterReplayCommitWithVerifiedContext(t *testing.T) {
 		if got.URL.Path != "/items" || got.URL.RawPath != "/%69tems" || got.RequestURI != "/%69tems?x=%2b&z=" || got.Header.Get("X-Forwarded-Prefix") != "/api" {
 			t.Fatal("incorrect local request", got.URL, got.RequestURI)
 		}
-		if got.Body != r.Body || got.Header.Get("Signature") != "" || got.Header.Get("X-Outgate-User-Assertion") != "" {
+		if data, err := io.ReadAll(got.Body); err != nil || string(data) != "streamed" {
+			t.Fatal("streaming body changed", err)
+		}
+		if got.Header.Get("Signature") != "" || got.Header.Get("X-Outgate-User-Assertion") != "" {
 			t.Fatal("handler body or private headers changed incorrectly")
 		}
 		w.WriteHeader(http.StatusNoContent)

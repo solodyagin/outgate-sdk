@@ -150,6 +150,11 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, ErrUnavailable)
 		return
 	}
+	if handlerRequest.Body != nil && handlerRequest.Body != http.NoBody {
+		body := ownBody(handlerRequest.Body)
+		handlerRequest.Body = body
+		defer body.finish()
+	}
 	next.ServeHTTP(w, handlerRequest)
 }
 
