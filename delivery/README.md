@@ -42,6 +42,19 @@ exchange при timeout/expiry; закрытие ждёт фактическог
 Native cancellation и ownership cleanup обработчика остаются следующим шагом;
 пятисекундный предел сохранён.
 
+Для самостоятельного сервера используйте `NewManagedHandler(config, next)`,
+возвращающий `*delivery.Handler`. После остановки transport вызовите
+`handler.Shutdown(ctx)` перед закрытием stores, используемых admission callbacks.
+Shutdown навсегда закрывает admission (503 с Retry-After: 1; HTTP/1 закрывает
+connection), ждёт фактического возврата активных handlers/callbacks и не создаёт
+workers. Отмена ожидания сохраняет ownership; повторный Shutdown разрешён.
+Отмена request context сама по себе не означает завершение callback.
+Это guard исполнения handler; асинхронные Read/Close, запущенные приложением
+после его возврата, приложение обязано завершить самостоятельно. Shutdown не
+заменяет transport shutdown и не отменяет активные запросы. `NewHandler`
+сохраняет прежнюю сигнатуру и использует тот же guard внутри; для явного
+управления lifetime выбирайте `NewManagedHandler`.
+
 `delivery.NewHandler` принимает `HandlerConfig` и прикладной `http.Handler`. В SDK Client укажите эту конфигурацию через `client.Config.IncomingDelivery`. Client сверяет target, instance, version и mount с текущей регистрацией QUIC и использует её режим preserve/strip.
 
 - `Prepare` получает TLS 1.3 с проверенной цепочкой peer и bounded метаданные исходного запроса. Callback применяет rate limits, проверяет peer/grant/session и выбирает ключ и ожидаемую привязку из доверенного состояния. HTTP-поля на этом шаге служат только подсказками.

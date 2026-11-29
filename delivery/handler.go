@@ -62,14 +62,20 @@ type HandlerConfig struct {
 // same durable replay store/namespace across the recipient's transports. Store
 // readiness, recovery and admission policy remain the runtime's responsibility.
 func NewHandler(config HandlerConfig, next http.Handler) (http.Handler, error) {
+	handler, err := NewManagedHandler(config, next)
+	if err != nil {
+		return nil, err
+	}
+	return handler, nil
+}
+
+func validateHandler(config HandlerConfig, next http.Handler) error {
 	if next == nil || config.Verifier == nil || config.Verifier.leg != httpsig.Gateway ||
 		config.Prepare == nil || config.Authorize == nil || config.ReplayStore == nil ||
 		!httpsig.ValidReplayNamespace(config.ReplayNamespace) {
-		return nil, ErrDelivery
+		return ErrDelivery
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		config.serve(w, r, next, time.Now)
-	}), nil
+	return nil
 }
 
 func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.Handler, now func() time.Time) {
