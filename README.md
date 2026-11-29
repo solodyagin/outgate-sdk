@@ -1,91 +1,138 @@
-# Outgate SDK: начало реализации
+# Outgate SDK для Go
 
-Для разработки: [карта контекста](docs/context-map.md) и [локальные проверки](docs/checks.md).
+Go-библиотека для подключения HTTP-сервисов к [Outgate](https://github.com/solodyagin/outgate). Сервис сам устанавливает исходящее QUIC-соединение с gateway, а gateway передаёт через него запросы вашему `http.Handler` по HTTP/3. Для этого обработчика не нужно поднимать отдельный входящий HTTP listener.
 
-Самостоятельный модуль `github.com/solodyagin/outgate-sdk`: [solodyagin/outgate-sdk](https://github.com/solodyagin/outgate-sdk). QUIC adapter включает bootstrap, stream 0 carrier и обычный streaming HTTP/3. Service-side control driver связывает readiness и graceful shutdown с реальными handlers. Пакет [`client`](client/README.md) реализует lifecycle и последовательный reconnect через явный Connect callback. Встроенный [QUIC dialer и static/callback credential source](client/quic.md) подключают atomic snapshot. File provider/proactive renewal и обычный фоновый [ServiceHTTPClient](client/service_http.md) реализованы. [Discovery helper](client/discovery.md) реализован; [исходящая JWT-делегация](client/user.md) поддерживает RS256 и явные snapshots ключей; входящий user middleware, JWKS loader, WebSocket/Hijacker, WSS adapter и versioned release остаются в работе.
+```text
+HTTP-запрос → Outgate gateway → QUIC / HTTP/3 tunnel → ваш http.Handler
+                                ↑
+                     соединение открывает сервис
+```
 
-`protocol/v1` предоставляет:
+SDK управляет соединением, регистрацией, readiness, переподключением и graceful shutdown. Для исходящих межсервисных запросов есть отдельный подписывающий HTTPS-клиент.
 
-- `U64`: JSON decimal string с проверкой канонической записи и overflow.
-- QUIC bootstrap `Outgate1` и length-prefixed control frames с ограничениями до выделения буфера.
-- Encode/decode WSS binary chunks с 16-byte header и непрозрачным payload.
-- `ValidateControlJSON`: ограниченный JSON object, UTF-8, глубина, duplicate keys, surrogate pairs.
-- `DecodeRegister`: обязательные/неизвестные/null поля, wire- и семантические ограничения регистрации.
-- Строгие `DecodeRegisterAck`/`DecodeRegisterNack`, semantic validation и сверку ack с исходным register.
-- Строгие `DecodeRequestStart`/`DecodeResponseStart`: ordered headers, HTTP tokens, escaped URI, Host, Content-Length и запрет ordinary hop-by-hop полей.
-- Строгие `DecodeRequestEnd`/`DecodeResponseEnd`, `DecodeWindowUpdate`, `DecodeCancel`/`DecodeCancelAck`: поля EOF, credit и отмены без проверки stream state.
-- Строгие `DecodeWebSocketOpen`/`DecodeWebSocketOpenAck`/`DecodeWebSocketEnd`: metadata с сохранением handshake headers, initial credit и directional EOF без channel state.
-- Строгие `DecodeInstanceStatus`, `DecodeDrain`/`DecodeDrainAck`, `DecodeUnregister`/`DecodeUnregisterAck`, `DecodeReconnect`: readiness fields, command IDs/deadlines и acknowledgement без session state.
-- Negotiation capabilities, нормализацию registration prefixes, однократное декодирование route path и segment matching.
+**SDK ещё развивается.** Обычный потоковый HTTP/3, lifecycle клиента, credentials, подписанные межсервисные вызовы и discovery реализованы. Готового запуска без настройки gateway и security policy пока нет; WSS transport и WebSocket/Upgrade/Hijacker ещё не реализованы. Наличие API не означает завершённую production-приёмку.
 
-`ReadControl`/`WriteControl` проверяют только framing и общий JSON, а не schema всех сообщений. Все 19 control messages имеют типизированные codecs и Validate: register/ack/nack; request/response start/end; window_update; cancel/ack; websocket_open/open_ack/end; instance_status; drain/ack; unregister/ack; reconnect. Вызывающий слой выбирает codec по type и отвечает за направления, session state, лимиты памяти/credit, mTLS/grants/permissions и deadlines. Stream codecs не проверяют накопление/overflow credit, резервирование budget, соответствие bytes_sent chunks/Content-Length, монотонность cancel IDs, соответствие ack ledger или порядок EOF/cancel. Чтение credentials не является аутентификацией.
+## Установка
 
-`DecodeChunk` возвращает payload, ссылающийся на исходный message buffer. WSS adapter обязан ограничить assembled message до allocation и не переиспользовать buffer до consumption. Wire-лимит chunk не заменяет выданный receiver credit.
-
-Пакеты `protocol/v1`, `wssstate`, `sessionstate` и `httpsig` не открывают sockets и не содержат SQL, registry, RBAC или gateway dependencies.
-
-Session codecs проверяют положительные u64 sequence/command_id, observed_at 0…253402300799, boolean ready, закрытый status code enum, deadline_ms 1…30000 и формат command code. Они не проверяют рост sequence, freshness/security readiness, уникальность command_id, соответствие ack, starts fence или действующий deadline; для этого нужна session state machine. Команды не выполняют I/O и не запускают reconnect.
-
-## HTTP/WebSocket state machine WSS
-
-Отдельный пакет [`wssstate`](wssstate/README.md) проверяет HTTP и WebSocket channel start/body/end с общими ID/budget, отказом до open_ack, credit и локальные receive reservations, Content-Length, HEAD/204/304, ранний ответ, независимые EOF с handshake bytes и cancel/ack races. Inner HTTP handshake и его metadata проверяет будущий adapter. Пакет `protocol/v1` остаётся stateless. State machine применяется после регистрации и не является transport adapter.
-
-`New(Config)` принимает роль, согласованные limits, cancel-ack deadline и предел ledger. `Apply(sender, message, now)` принимает значения wire messages/chunks; `Consume` отмечает фактическую downstream-доставку. `CheckTimeout` вызывается таймером даже без входящих frames. `Effect` задаёт discard, остановку scope, ack и освобождение stream. Все вызовы сериализует один владелец.
-
-Отдельная [`sessionstate`](sessionstate/README.md) связывает регистрацию, readiness/status freshness, callback thresholds и один outstanding callback, drain/ack fences, unregister и bounded reconnect с HTTP/WS state. Время и проверенную security readiness передаёт вызывающий слой; модель не выполняет I/O, callbacks или durable registration. Service-side QUIC driver подключает bounded control writer, callbacks и фактический cleanup; thread-safe `client` подключает public lifecycle; обычные background HTTPS/signing и discovery API реализованы; исходящая JWT-делегация реализована в ограниченном профиле; полный прикладной SDK остаётся в работе. Fixed charges внутреннего состояния не заменяют измерение памяти будущего адаптера.
-
-Для QUIC режим `NativeStreams` учитывает concurrency непрозрачными leases, без WSS credit/framing. Завершение обоих направлений сообщает `quichttp.RoundTripWithCompletion`; cleanup и повторное Begin блокируются до возврата старых leases. Сериализацию native starts относительно control drain/fence должен обеспечить adapter отдельно.
-
-Wire minor 1 добавляет optional required-by-negotiation capability `quic_quiescent_fence`: frozen logical request-ID watermark передаётся только после остановки G admission и completion обоих направлений. `Gateway.Pause`/`Service.Quiesce` обеспечивают HTTP admission/cleanup primitives; sessionstate проверяет marker/negotiation/quiescence. Minor-0 fixtures/ALPN/bootstrap bytes сохраняются. Service-side control driver реализован в [`transport/quicsession`](transport/quicsession/README.md); public lifecycle Client уже реализован, прикладные HTTP API остаются в работе.
-
-## HTTP signatures и replay interface
-
-Пакет [`httpsig`](httpsig/README.md) реализует фиксированный Outgate RFC 9421 HMAC-SHA256 профиль: два legs, exact component coverage/order, bounded Structured Fields/HTTP metadata/context, nonce generation и временное окно. Все 4 существующих signature vectors проверяются на Go без изменения corpus. Scheme задаётся явно; authority нормализуется по RFC, исходный публичный URI и query сохраняются. Body API не принимает и не читает.
-
-Production включён по умолчанию. Sign возвращает signature headers; Verify подтверждает только profile/HMAC/time и не создаёт trusted user context. После внешних transport/grant/JWT/route/delegation/revision/instance checks отдельный Verified.Reserve атомарно резервирует nonce через ReplayStore перед dispatch. JWT/context semantic equality и expected delivery binding реализованы отдельным [delivery verifier](delivery/README.md). [`replay.SQLite`](replay/README.md) реализует durable replay для SQLite WAL/FULL с квотами и барьером при запуске. PostgreSQL и интеграция production control/revocation state остаются в работе.
-
-## Issuer JWT delegation
-
-Пакет [`delegation`](delegation/README.md) проверяет фиксированный RS256 профиль, typ/issuer/audience/immediate actor, обязательные claims и сроки, затем извлекает явно сопоставленный user context. Ключи задаются owned snapshot со сроком не более 5 минут. [`client.WithUserAssertion`](client/user.md) подключает проверку к исходящему signed HTTPS вызову с обязательным внешним user-security callback. JWKS loading, входящий middleware и durable revocation не реализованы; security readiness по умолчанию остаётся false.
-
-## Проверка входящей доставки
-
-Пакет [`delivery`](delivery/README.md) объединяет production HMAC/JWT verification для обоих legs, semantic user equality и expected caller/target/grant/instance/version/mount binding до strip. `client.Config.IncomingDelivery` подключает подписанный вход получателя: проверяет привязку к QUIC-регистрации и устанавливает контекст после разрешения runtime и replay commit. Интеграция предоставляет transport/grant и route/security policy, а также durable replay store.
-
-## QUIC bootstrap
-
-[`transport/quiccontrol`](transport/quiccontrol/README.md) выполняет register/ack на stream 0 существующего quic-go connection с verified TLS 1.3, production mTLS, явным development mode и ограниченными deadlines. Gateway authorization/durable commit передаются обязательным callback. Carrier сериализует записи, ограничивает read-ahead, проверяет schema/направления session messages и закрывает connection при FIN/reset/ошибке. `ClaimHTTP3` однократно передаёт connection транспортному слою с проверкой роли.
-
-[`transport/quichttp`](transport/quichttp/README.md) подключает ordinary reverse HTTP/3: single-session RoundTripper и service server, transport request IDs, bounded admission, streaming/SSE, независимые EOF и cancellation. Native `ClientConn.RoundTrip` используется без автоматических retry/dial/redirect. Authorization/signature middleware предоставляет вызывающий слой. [`transport/quicsession`](transport/quicsession/README.md) подключает service-side sessionstate/readiness, bounded control writer, drain/unregister и actual cleanup. Public [`client`](client/README.md) предоставляет New/Run/Status/WaitReady/Close, SetSecurity/Revoke и последовательный reconnect через внешний Connect callback. Встроенный verified QUIC dialer поддерживает static/callback/file credential source и proactive renewal с bounded drain/actual cleanup. Обычный background [`ServiceHTTPClient`](client/service_http.md) выполняет signed mTLS HTTPS calls с readiness/expiry/shutdown gates; исходящая JWT-делегация описана в [client/user.md](client/user.md); gateway listener, WebSocket/Hijacker и durable security integration остаются в работе.
-
-## Проверка
-
-Нужны Go 1.27.4 и Python 3.12+. QUIC carrier добавляет закреплённые [dependencies, лицензии и SBOM](docs/dependencies.md). Первичная загрузка требует сети; после заполнения module cache можно задать `GOPROXY=off`. Пакеты без transport, включая новый `delegation`, сохраняют standard-library-only граф. Gateway checkout не нужен: тесты используют локальные schema/fixtures ([происхождение snapshot](docs/contract-snapshot.md)).
-
-Из корня SDK, Linux:
+Нужен **Go 1.27.4 или новее** (версия модуля указана в [go.mod](go.mod)). Из каталога вашего Go-проекта:
 
 ```bash
-python3 tests/fixtures/protocol/v1/verify.py
-GOWORK=off go test -race ./...
-GOWORK=off go vet ./...
-python3 -B tests/verify_sbom.py
+go get github.com/solodyagin/outgate-sdk/client
 ```
 
-Windows PowerShell:
+Для воспроизводимой сборки закрепите проверенную ревизию, например через `go get github.com/solodyagin/outgate-sdk@<commit>` с настоящим hash коммита. Версионированный release пока не выпущен. Исходники gateway, локальный `replace` и `go.work` для использования SDK не нужны.
 
-```powershell
-python tests/fixtures/protocol/v1/verify.py
-$env:GOWORK = 'off'
-go test ./...
-go vet ./...
-python -B tests/verify_sbom.py
+## Что подготовить для подключения
+
+Параметры выдаёт или согласует администратор вашего Outgate deployment:
+
+| Что | Где используется |
+|---|---|
+| QUIC-адрес gateway (`host:port`) и TLS server name | `QUICConfig.Address`, `ServerName`; до gateway должен проходить UDP |
+| CA gateway и CA identity сервиса, trust domain | `ServerRoots`, `ClientRoots`, `TrustDomain` |
+| Service ID, instance ID, версия, пути и остальные параметры регистрации | `QUICConfig.Register`; должны соответствовать выданным правам |
+| Клиентский certificate/private key, deployment grant и поколение credentials | `QUICConfig.Credentials`; SDK не выдаёт grant самостоятельно |
+| Проверка входящих подписей, прав и replay | `Config.IncomingDelivery` либо собственный security middleware |
+| Проверенное состояние security и его срок действия | `QUICConfig.Session` и последующие обновления через `Client.SetSecurity` |
+
+Production включён по умолчанию: TLS 1.3, проверка сертификатов и mTLS обязательны. Автоматического перехода на development, другой транспорт или ослабленную TLS-проверку нет.
+
+Для файловых credentials используйте `client.FileCredentials(root, manifest)`. Формат manifest, атомарное обновление пары и варианты static/callback source описаны в [руководстве по подключению QUIC](client/quic.md). Не помещайте grant, private key и HMAC-ключи в исходники или логи.
+
+## Подключение обработчика и lifecycle
+
+Ниже — функция интеграции, а не самостоятельная программа. Приложение передаёт подготовленные `QUICConfig`, security-настройки входящей доставки и свой handler. `ctx` отменяется при остановке приложения, например через `signal.NotifyContext`.
+
+```go
+package service
+
+import (
+    "context"
+    "errors"
+    "net/http"
+    "time"
+
+    "github.com/solodyagin/outgate-sdk/client"
+    "github.com/solodyagin/outgate-sdk/delivery"
+)
+
+func Serve(ctx context.Context, tunnel client.QUICConfig,
+    incoming delivery.HandlerConfig, handler http.Handler) error {
+    c, err := client.New(client.Config{
+        QUIC:             &tunnel,
+        IncomingDelivery: &incoming,
+        Handler:          handler,
+    })
+    if err != nil {
+        return err
+    }
+
+    // New проверяет конфигурацию; соединение открывает Run.
+    runResult := make(chan error, 1)
+    go func() { runResult <- c.Run(ctx) }()
+
+    // Для shutdown нужен отдельный контекст: ctx уже может быть отменён.
+    shutdown := func() error {
+        closeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+        defer cancel()
+        closeErr := c.Close(closeCtx)
+        // Ждём фактического завершения handlers и callbacks.
+        return errors.Join(closeErr, <-runResult)
+    }
+
+    readyCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+    err = c.WaitReady(readyCtx)
+    cancel()
+    if err != nil {
+        return errors.Join(err, shutdown())
+    }
+
+    select {
+    case err := <-runResult:
+        return err
+    case <-ctx.Done():
+        return shutdown()
+    }
+}
 ```
 
-Фаззинг из корня SDK:
+`IncomingDelivery` проверяет подпись, binding и replay до передачи запроса вашему handler. Ему нужны verifier, durable replay store и callbacks текущей transport/grant/route/security policy. Настройка описана в [delivery](delivery/README.md); прочитать проверенную доставку в handler можно через `delivery.FromContext`. При собственном middleware можно не задавать `IncomingDelivery`, но тогда все эти проверки предоставляет приложение.
+
+**Соединение и готовность — разные состояния.** `SecurityReady` по умолчанию `false`: один успешный TLS handshake не делает сервис готовым. В `tunnel.Session` передаются внешне проверенные `SecurityReady` и `SecurityDeadline`; приложение отвечает за актуальность security policy, её обновление через `SetSecurity` и окончательный отзыв через `Revoke`. Не устанавливайте gate в `true` просто для прохождения `WaitReady`. Если настроен `Session.ReadinessCheck`, флаг `Register.ReadinessCheckConfigured` должен ему соответствовать.
+
+`Run` запускается один раз. `WaitReady` ждёт готовности, но не гарантирует её сохранения после возврата; текущее состояние доступно через `Status()`. При reconnect SDK сначала завершает старую сессию и её обработчики. Бизнес-запросы не переносятся и не повторяются автоматически. Обработчики и callbacks должны завершаться при отмене: срок `Close` ограничивает graceful drain, но фактический cleanup может ждать код приложения. Подробности — в [lifecycle клиента](client/README.md).
+
+## Следующие шаги
+
+| Задача | Руководство |
+|---|---|
+| Настроить QUIC, сертификаты, grant и ротацию credentials | [QUIC и credential sources](client/quic.md) |
+| Принимать подписанные запросы и получать проверенный контекст | [Incoming delivery](delivery/README.md) |
+| Отправлять подписанные межсервисные HTTPS-запросы | [ServiceHTTPClient](client/service_http.md) |
+| Находить mount сервиса и строить логический запрос | [Discovery и NewServiceRequest](client/discovery.md) |
+| Передавать пользовательскую JWT-делегацию | [User context и assertions](client/user.md) |
+| Настроить durable защиту от replay | [SQLite replay store](replay/README.md) |
+
+Исходящие HTTPS-вызовы используют отдельный service listener gateway и `Config.ServiceHTTP`, включая отдельный HMAC signing key. Это не запросы через QUIC tunnel. Ответственность за настройку listener и совместимые права остаётся у deployment.
+
+## Ограничения и диагностика
+
+- Входящий browser/user middleware, JWKS loader, WebSocket/Upgrade/Hijacker и WSS adapter остаются в работе. WSS wire codecs и state machine сами по себе не подключают транспорт.
+- Security/revocation policy предоставляет интеграция. Подписанный вход сейчас ограничен security lease до 5 секунд, исходящий пользовательский вызов — до 30 секунд; продление этих leases ещё не реализовано. Учитывайте это при проектировании SSE и других длительных запросов.
+- Если `WaitReady` не завершается, проверьте `Status().Connected`, `State`, `LastErrorCode`, security gate и readiness callback. `WaitReady` не запускает `Run` самостоятельно.
+- `credential_unavailable` указывает на недоступный источник credentials; `invalid_config` — на отклонённые локальные настройки. Список безопасных кодов находится в [пакете client](client/client.go).
+- Для публичных логов используйте `LastErrorCode` или код `client.Error`. Underlying errors и обёртки `http.Client` могут содержать URL, peer text и другие чувствительные данные.
+
+## Разработка SDK
+
+Начните с [карты контекста](docs/context-map.md). Низкоуровневые детали вынесены в [справочник wire primitives](docs/protocol-primitives.md), документацию [WSS state](wssstate/README.md), [session state](sessionstate/README.md), [HTTP signatures](httpsig/README.md), [JWT verifier](delegation/README.md) и QUIC-пакетов: [bootstrap/control](transport/quiccontrol/README.md), [HTTP/3](transport/quichttp/README.md), [service lifecycle](transport/quicsession/README.md).
+
+Для локальных проверок нужны Python 3.12+ и Go из `go.mod`. Из корня checkout:
 
 ```bash
-GOWORK=off GOPROXY=off go test ./protocol/v1 -run='^$' -fuzz=FuzzDecodeChunk -fuzztime=10s
-GOWORK=off GOPROXY=off go test ./protocol/v1 -run='^$' -fuzz=FuzzControlJSON -fuzztime=10s
+python3 -B tests/check.py full
 ```
 
-CI выполняет Go tests/vet и fixture verifier на Linux/Windows, race на Linux. Наличие workflow не означает выполненную platform acceptance.
+В Windows используйте `python` вместо `python3`. Первая загрузка Go dependencies требует сети; после заполнения cache можно задать `GOPROXY=off`. Проверки используют локальные schema/fixtures и не требуют checkout gateway. Целевые проверки, fuzz и Windows compile описаны в [checks.md](docs/checks.md); версии dependencies, лицензии и SBOM — в [dependencies.md](docs/dependencies.md).
+
+Нормативный контракт: [требования Outgate](https://github.com/solodyagin/outgate/blob/main/docs/requirements.md), [протокол](https://github.com/solodyagin/outgate/blob/main/docs/protocol.md), [credentials](https://github.com/solodyagin/outgate/blob/main/docs/credentials.md). Происхождение локальных schema/fixtures описано в [contract snapshot](docs/contract-snapshot.md). Лицензия SDK — [LICENSE](LICENSE).
