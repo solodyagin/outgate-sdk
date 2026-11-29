@@ -39,7 +39,7 @@ err = verified.Signature().Reserve(ctx, durableReplayStore, verifierNamespace, t
 exchange при timeout/expiry; закрытие ждёт фактического возврата checker.
 Нулевой/истёкший lease, срок далее 5s или за пределами hard bound отклоняются;
 поздний результат не оживляет exchange. Controller пока не подключён к handler.
-Подключение controller и native cancellation остаются следующим шагом;
+Подключение controller к handler остаётся следующим шагом;
 пятисекундный предел сохранён.
 
 Для самостоятельного сервера используйте `NewManagedHandler(config, next)`,
@@ -61,6 +61,21 @@ cleanup workers/pumps нет. Body нельзя продолжать испол�
 заменяет transport shutdown и не отменяет активные запросы. `NewHandler`
 сохраняет прежнюю сигнатуру и использует тот же guard внутри; для явного
 управления lifetime выбирайте `NewManagedHandler`.
+
+`HandlerConfig.NativeExpiry` явно включает native I/O expiry: после commit
+отмена security/parent context выставляет истёкшие read/write deadlines через
+transport ResponseWriter. Поддержка обеих операций обязательна; без неё запрос
+получает503 до replay reserve/dispatch. Обёртки writer могут предоставлять
+`Unwrap() http.ResponseWriter` (не более16 уровней). Native adapter обязан
+реально поддерживать deadlines и безопасные concurrent вызовы; наличие методов
+не проверяет корректность произвольного пользовательского writer.
+Expiry только ужесточает deadlines при cancellation, не сбрасывает исходные
+transport deadlines. Callback завершает оба направления и join-ится до возврата
+handler; ownership body/handlers сохраняется. При HTTP/1 deadlines относятся к
+connection; HTTP/2/HTTP/3 adapter должен ограничивать affected stream.
+Режим по умолчанию выключен для совместимости с custom writers. Это ещё не
+renewal: текущий incoming lease≤5s сохранён. Реальные upload cancellation checks
+выполнены для native HTTP/1 и HTTP/2; HTTP/3 и long signed SSE проверяются отдельно.
 
 `delivery.NewHandler` принимает `HandlerConfig` и прикладной `http.Handler`. В SDK Client укажите эту конфигурацию через `client.Config.IncomingDelivery`. Client сверяет target, instance, version и mount с текущей регистрацией QUIC и использует её режим preserve/strip.
 

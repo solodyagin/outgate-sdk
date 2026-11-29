@@ -45,6 +45,9 @@ type HandlerConfig struct {
 	ReplayStore     httpsig.ReplayStore
 	ReplayNamespace string
 	StripPrefix     bool
+	// NativeExpiry requires transport read/write deadline support and aborts
+	// native I/O when security authority or the parent context expires.
+	NativeExpiry bool
 
 	// Prepare rate-limits the request and authenticates the TLS peer, grant and
 	// recipient session. Select the accepted key and expected binding using that
@@ -118,6 +121,15 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, ErrUnavailable)
 		return
 	}
+	var native nativeDeadlines
+	if c.NativeExpiry {
+		var ok bool
+		native, ok = deadlineWriter(w)
+		if !ok {
+			reject(w, ErrUnavailable)
+			return
+		}
+	}
 	ctx, cancel := context.WithDeadline(admission, until)
 	defer cancel()
 	if err := verified.Signature().Reserve(ctx, c.ReplayStore, c.ReplayNamespace, now()); err != nil {
@@ -133,6 +145,10 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 	if !verified.Signature().ValidAt(current) {
 		reject(w, ErrDelivery)
 		return
+	}
+	if native != nil {
+		stopNative := watchNativeExpiry(ctx, native)
+		defer stopNative()
 	}
 	mount := MountInfo{Prefix: binding.Prefix, OriginalRequestURI: metadata.RawURI}
 	ctx = context.WithValue(ctx, deliveryContextKey{}, deliveryContext{verified: verified, mount: mount})
