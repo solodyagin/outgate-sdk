@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -13,9 +14,26 @@ type RenewalOptions struct {
 	Interval, Timeout time.Duration
 }
 
+// RenewalAuthority binds one exchange to trusted session/grant expiry and a
+// cooperative current-state checker. ExpiresAt is mandatory and immutable.
+// Check must verify the original peer/SPKI, grant, exact HMAC ID AND bytes,
+// recipient session/registration, route/method policy, replay readiness and
+// credential/user revocation freshness (including issuer/sid/jti for users).
+// Capture those original values during BindRenewal; never select a replacement
+// route, key, user or session. Copy any mutable data retained by the closure.
+// Check must not repeat rate admission, signature/replay commit or dispatch.
+// Return a future freshness lease no later than now+5s and ExpiresAt; the handler
+// rejects leases beyond certificate/JWT bounds; parent cancellation still
+// applies independently. Errors fail closed.
+// The runtime must keep all borrowed stores alive until Handler.Shutdown returns.
+type RenewalAuthority struct {
+	ExpiresAt time.Time
+	Check     func(context.Context) (time.Time, error)
+}
+
 // SecurityRenewal reserves capacity for incoming exchange renewal. It must not
-// be copied. This primitive does not enable renewal in HandlerConfig: handler
-// cancellation and cleanup ownership must be connected before it can be used.
+// be copied. Enable it explicitly with HandlerConfig.Renewal, BindRenewal and
+// NativeExpiry.
 // It starts no goroutines, timers or queues.
 type SecurityRenewal struct {
 	mu      sync.Mutex
@@ -50,7 +68,7 @@ func (p *SecurityRenewal) Active() int {
 	return p.active
 }
 
-// acquire is deliberately private until the handler owns renewal lifecycle.
+// acquire is private: only the handler owns reservation lifecycle.
 // A zero or missing pool cannot silently select unbounded admission.
 func (p *SecurityRenewal) acquire() (*renewalReservation, error) {
 	if p == nil {

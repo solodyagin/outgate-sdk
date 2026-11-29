@@ -8,8 +8,8 @@ import (
 
 // renewalController owns one sequential checker. Expiry never waits for the
 // checker, but close does: callers must retain backing stores until it returns.
-// This is internal until native transport cancellation and handler ownership
-// are wired together; cancel must abort the affected exchange, not its siblings.
+// The handler connects native cancellation and retains the reservation until
+// close and body cleanup return. Cancellation affects only this exchange.
 type renewalController struct {
 	mu       sync.Mutex
 	until    time.Time

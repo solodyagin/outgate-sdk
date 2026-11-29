@@ -9,7 +9,7 @@ import (
 
 // Handler tracks actual execution, including callbacks which ignore cancellation.
 // Do not copy it. Stop the transport and call Shutdown before closing stores
-// borrowed by Prepare, Authorize or ReplayStore. A timed-out wait retains ownership.
+// borrowed by Prepare, Authorize, renewal callbacks or ReplayStore. A timed-out wait retains ownership.
 type Handler struct {
 	mu       sync.Mutex
 	config   HandlerConfig

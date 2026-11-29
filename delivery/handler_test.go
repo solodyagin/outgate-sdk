@@ -27,7 +27,7 @@ func inboundHTTP(t *testing.T, f fixture) *http.Request {
 	meta := f.signed(t, f.request)
 	r := httptest.NewRequest(meta.Method, meta.RawURI, strings.NewReader("streamed"))
 	r.Host = meta.Authority
-	r.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, HandshakeComplete: true, VerifiedChains: [][]*x509.Certificate{{}}}
+	r.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, HandshakeComplete: true, VerifiedChains: [][]*x509.Certificate{{{NotBefore: f.now.Add(-time.Hour), NotAfter: f.now.Add(time.Hour)}}}}
 	for _, field := range meta.Headers {
 		r.Header.Add(field[0], field[1])
 	}
@@ -173,5 +173,80 @@ func TestHandlerDoesNotDispatchIfLeaseExpiresDuringCommit(t *testing.T) {
 	}), func() time.Time { return current })
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatal("unexpected status", response.Code)
+	}
+}
+
+func TestHandlerCertificateHardBound(t *testing.T) {
+	for _, name := range []string{"leaf", "intermediate", "alternate", "expired", "future", "nil", "empty", "commit"} {
+		t.Run(name, func(t *testing.T) {
+			f := setupAt(t, httpsig.Gateway, false, time.Now())
+			current := f.now
+			until := current.Add(time.Second)
+			cert := &x509.Certificate{NotBefore: current.Add(-time.Hour), NotAfter: until}
+			r := inboundHTTP(t, f)
+			switch name {
+			case "leaf", "commit":
+				r.TLS.VerifiedChains[0][0] = cert
+			case "intermediate":
+				r.TLS.VerifiedChains[0] = append(r.TLS.VerifiedChains[0], cert)
+			case "alternate":
+				r.TLS.VerifiedChains = append(r.TLS.VerifiedChains, []*x509.Certificate{cert})
+			case "expired":
+				cert.NotAfter = current
+				r.TLS.VerifiedChains[0][0] = cert
+			case "future":
+				cert.NotBefore = current.Add(time.Second)
+				r.TLS.VerifiedChains[0][0] = cert
+			case "nil":
+				r.TLS.VerifiedChains[0][0] = nil
+			case "empty":
+				r.TLS.VerifiedChains[0] = nil
+			}
+			prepared, committed, dispatched := false, false, false
+			cfg := HandlerConfig{Verifier: f.verifier, ReplayNamespace: "instance-1",
+				Prepare: func(ctx context.Context, _ *tls.ConnectionState, _ httpsig.Request) (Key, Binding, error) {
+					prepared = true
+					if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(until) {
+						t.Fatal("certificate did not bound admission", deadline)
+					}
+					return f.key, f.binding, nil
+				},
+				Authorize: func(context.Context, httpsig.Request, Verified) (time.Time, error) {
+					return f.now.Add(time.Minute), nil
+				},
+				ReplayStore: replayFunc(func(ctx context.Context, _ httpsig.Reservation) error {
+					committed = true
+					if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(until) {
+						t.Fatal("certificate did not bound replay", deadline)
+					}
+					if name == "commit" {
+						current = until
+					}
+					return nil
+				}),
+			}
+			w := httptest.NewRecorder()
+			cfg.serve(w, r, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				dispatched = true
+				if deadline, ok := r.Context().Deadline(); !ok || !deadline.Equal(until) {
+					t.Fatal("certificate did not bound dispatch", deadline)
+				}
+				w.WriteHeader(204)
+			}), func() time.Time { return current })
+			switch name {
+			case "expired", "future", "nil", "empty":
+				if w.Code != 401 || prepared || committed || dispatched {
+					t.Fatal("invalid chain admitted", w.Code)
+				}
+			case "commit":
+				if w.Code != 503 || !committed || dispatched {
+					t.Fatal("expired commit dispatched", w.Code)
+				}
+			default:
+				if w.Code != 204 || !dispatched {
+					t.Fatal("valid chain rejected", w.Code)
+				}
+			}
+		})
 	}
 }

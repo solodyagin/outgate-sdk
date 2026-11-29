@@ -48,6 +48,12 @@ type HandlerConfig struct {
 	// NativeExpiry requires transport read/write deadline support and aborts
 	// native I/O when security authority or the parent context expires.
 	NativeExpiry bool
+	// Renewal and BindRenewal must be configured together with NativeExpiry.
+	// The shared pool bounds owners before any admission callbacks or replay.
+	Renewal *SecurityRenewal
+	// BindRenewal captures trusted immutable authority for this exact exchange,
+	// after verification and authorization, without repeating admission charges.
+	BindRenewal func(context.Context, *tls.ConnectionState, httpsig.Request, Verified, Key) (RenewalAuthority, error)
 
 	// Prepare rate-limits the request and authenticates the TLS peer, grant and
 	// recipient session. Select the accepted key and expected binding using that
@@ -56,8 +62,9 @@ type HandlerConfig struct {
 	// Authorize checks current route, revision, active session, delegation and
 	// credential/user revocation state. It grants a lease through the returned
 	// deadline. An expired lease prevents dispatch and cancels active handling.
-	// Until lease renewal exists, this boundary caps the lease at five seconds
-	// from the start of transport admission and at assertion expiry.
+	// Without Renewal, this boundary caps the lease at five seconds
+	// from the start of transport admission, at assertion expiry and at the
+	// earliest authenticated peer certificate expiry.
 	Authorize func(context.Context, httpsig.Request, Verified) (time.Time, error)
 }
 
@@ -78,6 +85,10 @@ func validateHandler(config HandlerConfig, next http.Handler) error {
 		!httpsig.ValidReplayNamespace(config.ReplayNamespace) {
 		return ErrDelivery
 	}
+	if config.Renewal == nil && config.BindRenewal != nil || config.Renewal != nil &&
+		(config.BindRenewal == nil || !config.NativeExpiry || config.Renewal.options.MaxActive == 0) {
+		return ErrDelivery
+	}
 	return nil
 }
 
@@ -86,12 +97,31 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, ErrDelivery)
 		return
 	}
+	certificateUntil, err := peerCertificateDeadline(r.TLS, now())
+	if err != nil {
+		reject(w, err)
+		return
+	}
 	metadata, err := requestMetadata(r)
 	if err != nil {
 		reject(w, err)
 		return
 	}
-	admissionDeadline := now().Add(5 * time.Second)
+	var slot *renewalReservation
+	if c.Renewal != nil {
+		slot, err = c.Renewal.acquire()
+		if err != nil {
+			if r.ProtoMajor == 1 {
+				r.Close = true
+				w.Header().Set("Connection", "close")
+			}
+			w.Header().Set("Retry-After", "1")
+			reject(w, err)
+			return
+		}
+		defer slot.release()
+	}
+	admissionDeadline := minTime(now().Add(5*time.Second), certificateUntil)
 	admission, stopAdmission := context.WithDeadline(r.Context(), admissionDeadline)
 	defer stopAdmission()
 	key, binding, err := c.Prepare(admission, r.TLS, metadata)
@@ -109,13 +139,29 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, err)
 		return
 	}
+	hard := certificateUntil
 	until = minTime(until, admissionDeadline)
 	if identity, ok := verified.Identity(); ok {
 		if !now().Before(identity.ExpiresAt) {
 			reject(w, ErrDelivery)
 			return
 		}
+		hard = minTime(hard, identity.ExpiresAt)
 		until = minTime(until, identity.ExpiresAt)
+	}
+	var authority RenewalAuthority
+	if slot != nil {
+		authority, err = c.BindRenewal(admission, r.TLS, metadata, verified, key)
+		if err != nil {
+			reject(w, err)
+			return
+		}
+		if authority.Check == nil || !now().Before(authority.ExpiresAt) {
+			reject(w, ErrUnavailable)
+			return
+		}
+		hard = minTime(hard, authority.ExpiresAt)
+		until = minTime(until, hard)
 	}
 	if !now().Before(until) {
 		reject(w, ErrUnavailable)
@@ -146,7 +192,21 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, ErrDelivery)
 		return
 	}
-	if native != nil {
+	if slot != nil {
+		// Admission remains bounded by five seconds. Only the already committed
+		// exchange gets a distinct freshness lifecycle, under original hard bounds.
+		exchange, end := context.WithDeadline(r.Context(), hard)
+		defer end()
+		var expire context.CancelCauseFunc
+		ctx, expire = context.WithCancelCause(exchange)
+		defer expire(nil)
+		stopNative := watchNativeExpiry(ctx, native)
+		controller := startRenewal(ctx, slot, until, hard, expire, authority.Check)
+		defer controller.close()
+		// Body cleanup runs first. Disarm native expiry before normal controller
+		// shutdown cancels authority, so successful responses can finish flushing.
+		defer stopNative()
+	} else if native != nil {
 		stopNative := watchNativeExpiry(ctx, native)
 		defer stopNative()
 	}
@@ -172,6 +232,30 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		defer body.finish()
 	}
 	next.ServeHTTP(w, handlerRequest)
+}
+
+// Keep the original authenticated chains as a hard exchange bound. A TLS
+// handshake may have completed long before a reused connection delivers this
+// request. Do not use unverified PeerCertificates or refresh this bound later.
+func peerCertificateDeadline(state *tls.ConnectionState, now time.Time) (time.Time, error) {
+	var until time.Time
+	for _, chain := range state.VerifiedChains {
+		if len(chain) == 0 {
+			return time.Time{}, ErrDelivery
+		}
+		for _, certificate := range chain {
+			if certificate == nil || now.Before(certificate.NotBefore) || !now.Before(certificate.NotAfter) {
+				return time.Time{}, ErrDelivery
+			}
+			if until.IsZero() || certificate.NotAfter.Before(until) {
+				until = certificate.NotAfter
+			}
+		}
+	}
+	if until.IsZero() {
+		return time.Time{}, ErrDelivery
+	}
+	return until, nil
 }
 
 func requestMetadata(r *http.Request) (httpsig.Request, error) {

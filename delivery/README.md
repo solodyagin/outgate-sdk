@@ -30,17 +30,33 @@ err = verified.Signature().Reserve(ctx, durableReplayStore, verifierNamespace, t
 
 ## Подписанный обработчик получателя
 
-Подготовительный `NewSecurityRenewal(RenewalOptions{...})` создаёт общий
-ограниченный пул владельцев будущего продления: `MaxActive` обязателен и лежит
-в пределах 1…1000000; `Interval` и `Timeout` по умолчанию равны 1s и могут быть
-только уменьшены. Пул не запускает фоновых задач; `Active()` возвращает число
-занятых reservations. Пока он не подключён к `HandlerConfig`, создание пула
-не меняет срок обработки запросов. Внутренний controller выполняет один sequential checker и независимо отменяет
-exchange при timeout/expiry; закрытие ждёт фактического возврата checker.
-Нулевой/истёкший lease, срок далее 5s или за пределами hard bound отклоняются;
-поздний результат не оживляет exchange. Controller пока не подключён к handler.
-Подключение controller к handler остаётся следующим шагом;
-пятисекундный предел сохранён.
+`NewSecurityRenewal(RenewalOptions{...})` создаёт общий ограниченный пул:
+`MaxActive` обязателен (1…1000000); `Interval`/`Timeout` по умолчанию1s,
+можно только уменьшить. Для включения одновременно задайте `HandlerConfig.Renewal`,
+`BindRenewal` и `NativeExpiry=true`; неполная конфигурация и zero pool запрещены.
+Пул резервируется до Prepare/replay; исчерпание даёт429 с Retry-After:1,
+HTTP/1 закрывает connection без drain. Сам пул не запускает фоновых задач.
+
+После HMAC/JWT и Authorize callback `BindRenewal` получает исходные metadata,
+verified binding, TLS peer и принятый key. Он возвращает `RenewalAuthority`:
+обязательный неизменяемый `ExpiresAt` (минимум trusted session/grant сроков)
+и cooperative `Check`. Closure обязана привязаться к исходным peer/SPKI,
+grant, HMAC ID **и bytes**, recipient session/registration, пути/методу и
+user issuer/sid/jti; retained mutable данные копируются. Check проверяет
+текущие policy/revocation/key health/replay readiness, не выбирает новую
+сессию/маршрут/ключ и не повторяет rate charge, Prepare, nonce или dispatch.
+Это trusted runtime integration contract, а не встроенный revocation backend.
+
+Admission и replay остаются ≤5s. Только после commit отдельный exchange context
+продлевает freshness, сохраняя исходные certificate/JWT/session/grant/parent
+hard bounds. Один sequential checker возвращает future lease≤5s и не позже
+hard bound; нулевой, истёкший, чрезмерный lease или ошибка отменяют exchange.
+Timeout/expiry отменяет native I/O независимо от возврата checker; поздний
+результат не оживляет запрос. Handler сохраняет pool/store ownership до body
+cleanup и join checker; зависший checker не заменяется новым worker.
+После успешного cleanup native watcher выключается до обычной остановки
+controller, чтобы не обрывать финальный transport flush ответа.
+Без явного renewal прежний incoming lease≤5s сохранён.
 
 Для самостоятельного сервера используйте `NewManagedHandler(config, next)`,
 возвращающий `*delivery.Handler`. После остановки transport вызовите
@@ -73,17 +89,16 @@ Expiry только ужесточает deadlines при cancellation, не с�
 transport deadlines. Callback завершает оба направления и join-ится до возврата
 handler; ownership body/handlers сохраняется. При HTTP/1 deadlines относятся к
 connection; HTTP/2/HTTP/3 adapter должен ограничивать affected stream.
-Режим по умолчанию выключен для совместимости с custom writers. Это ещё не
-renewal: текущий incoming lease≤5s сохранён. Реальные upload cancellation checks
+Режим по умолчанию выключен для совместимости с custom writers. Для renewal этот режим обязателен. Без renewal incoming lease≤5s сохранён. Реальные upload cancellation checks
 выполнены для native HTTP/1 и HTTP/2; HTTP/3 и long signed SSE проверяются отдельно.
 
 `delivery.NewHandler` принимает `HandlerConfig` и прикладной `http.Handler`. В SDK Client укажите эту конфигурацию через `client.Config.IncomingDelivery`. Client сверяет target, instance, version и mount с текущей регистрацией QUIC и использует её режим preserve/strip.
 
 - `Prepare` получает TLS 1.3 с проверенной цепочкой peer и bounded метаданные исходного запроса. Callback применяет rate limits, проверяет peer/grant/session и выбирает ключ и ожидаемую привязку из доверенного состояния. HTTP-поля на этом шаге служат только подсказками.
-- После проверки HMAC и, при наличии пользователя, issuer JWT, `Authorize` проверяет актуальный маршрут, revision, права делегирования и состояние отзывов. Callback возвращает срок действия решения. До реализации продления срок ограничен пятью секундами с начала transport admission и временем истечения JWT. Активный handler получает отменяемый context и должен реагировать на его завершение.
+- После проверки HMAC и, при наличии пользователя, issuer JWT, `Authorize` проверяет актуальный маршрут, revision, права делегирования и состояние отзывов. Callback возвращает срок действия решения. Начальный срок ограничен пятью секундами с начала transport admission и временем истечения JWT. Admission, replay commit и активный запрос дополнительно ограничены самым ранним `NotAfter` всех сертификатов исходных verified chains; пустая цепочка, nil, ещё не действующий или истёкший сертификат дают401 до `Prepare`/replay. Это проверяется заново для каждого запроса на переиспользуемом TLS connection. Активный handler получает отменяемый context и должен реагировать на его завершение.
 - `ReplayStore.Reserve` должен вернуть успех только после устойчивого commit. Повтор и ошибка подписи дают `401`, запрет политики — `403`, исчерпание caller quota — `429`, недоступность или исчерпание общего replay state — `503` с `Retry-After: 1`.
 - После commit `FromContext` предоставляет проверенный контекст и mount. В Client доступны `UserContextFromContext`, `CallerServiceFromContext` и `MountInfoFromContext`. Strip сохраняет исходный query и escaped локальный путь. Прикладной обработчик получает исходные streaming bytes через ownership-обёртку; исходный request/body pointer не заменяется. Служебные Outgate/signature/tunnel headers удаляются перед вызовом обработчика.
 
-Этот вход обслуживает подписанные запросы. [`replay.SQLite`](../replay/README.md) подходит для `ReplayStore` после подготовки verifier namespace и recovery. Gateway service listener, PostgreSQL, актуализация отзывов и продление lease остаются отдельной работой. Вызовы из browser listener, WSS, WebSocket и `BindUserSession` требуют отдельных адаптеров.
+Этот вход обслуживает подписанные запросы. [`replay.SQLite`](../replay/README.md) подходит для `ReplayStore` после подготовки verifier namespace и recovery. Gateway service listener, PostgreSQL и источники актуализации отзывов остаются отдельной работой. Вызовы из browser listener, WSS, WebSocket и `BindUserSession` требуют отдельных адаптеров.
 
 Тесты используют actual HMAC/RS256 signatures для обоих legs: background/user, Unicode roles, semantically forged signed claims/headers, binding/strip/mount mismatch, exact attribute representation, config/result ownership и отдельный replay reserve. `FuzzDeliveryUserEquality` проверяет, что корректный HMAC не позволяет изменить user claims.
