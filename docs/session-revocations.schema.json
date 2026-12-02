@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://outgate.dev/schemas/session-revocations-v1.json",
+  "title": "Issuer user-revocation ingestion HTTPS v1",
+  "description": "Body shape only; normative byte/time/authority/CAS/retention/idempotency and HTTP mapping are in docs/session-revocations.md.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/receipt"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch",
+        "expected_revision",
+        "reason",
+        "kind",
+        "issuer",
+        "value",
+        "recipient_service",
+        "expires_at"
+      ],
+      "properties": {
+        "epoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "not": {
+            "const": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "expected_revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "description": "Canonical decimal uint64 string; overflow and raw escaped digits require semantic checks.",
+          "not": {
+            "const": "0"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "UTF-8 byte limit 512; schema maxLength is only a character limit."
+        },
+        "kind": {
+          "enum": [
+            "sid",
+            "jti",
+            "issuer_key"
+          ]
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "UTF-8 byte limit 2048; schema maxLength is only a character limit."
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "UTF-8 byte limit 256; schema maxLength is only a character limit."
+        },
+        "recipient_service": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "description": "Canonical decimal uint64 string; overflow and raw escaped digits require semantic checks.",
+          "not": {
+            "const": "0"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "jti"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "recipient_service": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "recipient_service": {
+                "const": ""
+              }
+            }
+          }
+        }
+      ]
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "epoch",
+        "revision"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "epoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "not": {
+            "const": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "description": "Canonical decimal uint64 string; overflow and raw escaped digits require semantic checks.",
+          "not": {
+            "const": "0"
+          }
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_request",
+            "unauthenticated",
+            "forbidden",
+            "epoch_mismatch",
+            "revision_conflict",
+            "operation_conflict",
+            "operation_expired",
+            "unavailable",
+            "rate_limited",
+            "method_not_allowed",
+            "unsupported_media_type",
+            "body_too_large"
+          ]
+        }
+      }
+    }
+  }
+}

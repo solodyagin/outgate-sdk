@@ -28,3 +28,17 @@ production source/endpoint или credential revocation sync.
 cmp docs/user-revocations.schema.json ../outgate-sdk/docs/user-revocations.schema.json
 diff -r tests/fixtures/revocations/v1 ../outgate-sdk/tests/fixtures/revocations/v1
 ```
+
+
+Issuer session-revocations v1 snapshot от 2026-12-02: gateway
+revision `d307a45d1e7d165eb5a05b3d380311b973b6591c`.
+`docs/session-revocations.schema.json` и `tests/fixtures/session-revocations/v1/`
+скопированы побайтово. Нормативный source — gateway `docs/session-revocations.md`,
+protocol §9.6 и ТЗ §5.5.4/§5.5.6. Это отдельные request/receipt/error documents,
+не tunnel message; codec не подтверждает publisher auth, UUID time window,
+retention, CAS или commit.
+
+```bash
+cmp docs/session-revocations.schema.json ../outgate-sdk/docs/session-revocations.schema.json
+diff -r tests/fixtures/session-revocations/v1 ../outgate-sdk/tests/fixtures/session-revocations/v1
+```

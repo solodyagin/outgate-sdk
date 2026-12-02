@@ -1,0 +1,276 @@
+{
+  "positive": [
+    {
+      "name": "sid",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "jti",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"jti\",\"issuer\":\"https://issuer.example\",\"value\":\"assertion-1\",\"recipient_service\":\"reports\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "key",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"issuer_key\",\"issuer\":\"https://issuer.example\",\"value\":\"key-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "max-values",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"18446744073709551615\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"9223372036\"}"
+    },
+    {
+      "name": "utf8-and-escapes",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"выход \\u003cuser\\u003e \\\"quoted\\\" \\\\ line\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"会话\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "receipt",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"revision\":\"8\"}"
+    },
+    {
+      "name": "max-receipt",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"revision\":\"18446744073709551615\"}"
+    },
+    {
+      "name": "invalid_request",
+      "kind": "error",
+      "json": "{\"code\":\"invalid_request\"}"
+    },
+    {
+      "name": "unauthenticated",
+      "kind": "error",
+      "json": "{\"code\":\"unauthenticated\"}"
+    },
+    {
+      "name": "forbidden",
+      "kind": "error",
+      "json": "{\"code\":\"forbidden\"}"
+    },
+    {
+      "name": "epoch_mismatch",
+      "kind": "error",
+      "json": "{\"code\":\"epoch_mismatch\"}"
+    },
+    {
+      "name": "revision_conflict",
+      "kind": "error",
+      "json": "{\"code\":\"revision_conflict\"}"
+    },
+    {
+      "name": "operation_conflict",
+      "kind": "error",
+      "json": "{\"code\":\"operation_conflict\"}"
+    },
+    {
+      "name": "operation_expired",
+      "kind": "error",
+      "json": "{\"code\":\"operation_expired\"}"
+    },
+    {
+      "name": "unavailable",
+      "kind": "error",
+      "json": "{\"code\":\"unavailable\"}"
+    },
+    {
+      "name": "rate_limited",
+      "kind": "error",
+      "json": "{\"code\":\"rate_limited\"}"
+    },
+    {
+      "name": "method_not_allowed",
+      "kind": "error",
+      "json": "{\"code\":\"method_not_allowed\"}"
+    },
+    {
+      "name": "unsupported_media_type",
+      "kind": "error",
+      "json": "{\"code\":\"unsupported_media_type\"}"
+    },
+    {
+      "name": "body_too_large",
+      "kind": "error",
+      "json": "{\"code\":\"body_too_large\"}"
+    }
+  ],
+  "negative": [
+    {
+      "name": "actor-body",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\",\"actor\":\"publisher\"}"
+    },
+    {
+      "name": "operation-body",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\",\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\"}"
+    },
+    {
+      "name": "zero-epoch",
+      "kind": "request",
+      "json": "{\"epoch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "upper-epoch",
+      "kind": "request",
+      "json": "{\"epoch\":\"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "zero-revision",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"0\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "number-revision",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":7,\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "overflow-revision",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"18446744073709551616\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "leading-zero",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"07\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "zero-expiry",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"0\"}"
+    },
+    {
+      "name": "timestamp-overflow",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"9223372037\"}"
+    },
+    {
+      "name": "unknown-kind",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"service\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "jti-no-audience",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"jti\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "jti-bad-audience",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"jti\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"/reports\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "sid-with-audience",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"reports\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "null-value",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":null,\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "empty-reason",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "control-reason",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"bad\\treason\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "issuer-byte-bound",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "value-byte-bound",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "reason-byte-bound",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "duplicate-key",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"kind\":\"jti\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "escaped-number",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"\\u0037\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "escaped-key-number",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revis\\u0069on\":\"\\u0037\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "surrogate",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"\\ud800\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}"
+    },
+    {
+      "name": "trailing-json",
+      "kind": "request",
+      "json": "{\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"expected_revision\":\"7\",\"reason\":\"session logout\",\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"recipient_service\":\"\",\"expires_at\":\"1796213100\"}{}"
+    },
+    {
+      "name": "wrong-uuid-version",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-4000-8000-000000000001\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"revision\":\"8\"}"
+    },
+    {
+      "name": "zero-revision",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"revision\":\"0\"}"
+    },
+    {
+      "name": "raw-value-echo",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"revision\":\"8\",\"value\":\"private-id\"}"
+    },
+    {
+      "name": "null-epoch",
+      "kind": "receipt",
+      "json": "{\"operation_id\":\"019b20a0-1234-7000-8000-000000000001\",\"epoch\":null,\"revision\":\"8\"}"
+    },
+    {
+      "name": "unknown-error",
+      "kind": "error",
+      "json": "{\"code\":\"sql_error\"}"
+    },
+    {
+      "name": "error-detail",
+      "kind": "error",
+      "json": "{\"code\":\"forbidden\",\"message\":\"private-id\"}"
+    },
+    {
+      "name": "null-code",
+      "kind": "error",
+      "json": "{\"code\":null}"
+    }
+  ],
+  "keys": {
+    "positive": [
+      "019b20a0-1234-7000-8000-000000000001",
+      "00000000-0000-7000-8000-000000000000",
+      "ffffffff-ffff-7fff-bfff-ffffffffffff"
+    ],
+    "negative": [
+      "",
+      "019B20A0-1234-7000-8000-000000000001",
+      "019b20a0-1234-4000-8000-000000000001",
+      "019b20a0-1234-7000-c000-000000000001",
+      "019b20a0-1234-7000-8000-0000000000010",
+      "019b20a0123470008000000000000001"
+    ]
+  }
+}
