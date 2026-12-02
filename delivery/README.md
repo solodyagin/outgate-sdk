@@ -67,8 +67,10 @@ context; Lookup не может заменять проверку key health н�
 Binder возвращает `RenewalAuthority.FreshUntil`: он дополнительно ограничивает
 первый Authorize lease свежестью snapshot ещё до первого renewal tick. Это поле
 необязательно для прежних custom binders; если задано, обязано быть future≤5s.
-Snapshot источник, durable revocation sync/cursors и HTTP endpoints этим API
-не создаются; без реальных источников binder не является production enablement.
+Для CheckUser доступен [revocation.SQLite](../revocation/README.md): durable
+issuer-scoped sid/jti/key snapshots и cursor с restart/gap/freshness gate.
+Trusted snapshot acquisition, credential revocations и HTTP endpoints остаются
+работой runtime; без реальных источников binder не является production enablement.
 
 Admission и replay остаются ≤5s. Только после commit отдельный exchange context
 продлевает freshness, сохраняя исходные certificate/JWT/session/grant/parent

@@ -8,12 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/solodyagin/outgate-sdk/delegation"
 	"github.com/solodyagin/outgate-sdk/httpsig"
+	"github.com/solodyagin/outgate-sdk/revocation"
 )
 
 func runtimeState(f fixture) AuthorityState {
@@ -257,4 +259,73 @@ func TestRuntimeAuthorityRetainsBoundsAndInitialFreshness(t *testing.T) {
 		t.Fatal("initial freshness ignored")
 	}
 	waitRenewal(t, w.aborted)
+}
+
+func TestRuntimeAuthorityDurableUserRevocation(t *testing.T) {
+	f := setupAt(t, httpsig.Gateway, true, time.Now())
+	dbConfig := revocation.SQLiteConfig{Path: filepath.Join(t.TempDir(), "user-revocations.db"), ServiceID: f.binding.Target, Epoch: [32]byte{1}, Capacity: 8, MaxBatch: 8}
+	if err := revocation.InitializeSQLite(t.Context(), dbConfig); err != nil {
+		t.Fatal(err)
+	}
+	store, err := revocation.OpenSQLite(t.Context(), dbConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	snapshot := revocation.Update{Epoch: dbConfig.Epoch, Cursor: 1, Full: true, ObservedAt: now, ValidUntil: now.Add(20 * time.Second)}
+	if err := store.Apply(t.Context(), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	cfg := renewalHandlerConfig(t, f)
+	cfg.BindRenewal = nil
+	var prepares, commits, dispatches atomic.Int32
+	cfg.Prepare = func(context.Context, *tls.ConnectionState, httpsig.Request) (Key, Binding, error) {
+		prepares.Add(1)
+		return f.key, f.binding, nil
+	}
+	cfg.ReplayStore = replayFunc(func(context.Context, httpsig.Reservation) error { commits.Add(1); return nil })
+	cfg, err = BindRuntimeRenewal(cfg, RuntimeAuthorityConfig{Lookup: func(_ context.Context, q AuthorityQuery) (AuthorityState, error) {
+		state := runtimeState(f)
+		state.PeerSPKI = q.PeerSPKI
+		return state, nil
+	}, CheckUser: store.CheckUser})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewManagedHandler(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dispatches.Add(1)
+		_, _ = io.WriteString(w, "data: alive\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, origin := renewalReverseClient(t, h)
+	response := sendRenewalRequest(t, client, origin, inboundHTTP(t, f))
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatal(response.Status)
+	}
+	signed := f.signed(t, f.request)
+	verified, err := f.verifier.Verify(signed, f.key, f.binding, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := verified.Identity()
+	now = time.Now()
+	delta := revocation.Update{Epoch: dbConfig.Epoch, BaseCursor: 1, Cursor: 2, ObservedAt: now, ValidUntil: now.Add(20 * time.Second), Entries: []revocation.Entry{{Kind: "sid", Issuer: id.Issuer, Value: id.SessionID, ExpiresAt: id.ExpiresAt}}}
+	if err := store.Apply(t.Context(), delta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(response.Body); err == nil {
+		t.Fatal("durable revocation did not reset native stream")
+	}
+	if err := h.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if prepares.Load() != 1 || commits.Load() != 1 || dispatches.Load() != 1 || cfg.Renewal.Active() != 0 {
+		t.Fatal("repeated admission or leaked owner")
+	}
 }
