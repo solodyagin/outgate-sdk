@@ -32,15 +32,20 @@ func deadlineWriter(w http.ResponseWriter) (nativeDeadlines, bool) {
 // Close/read ownership remains with the handler, even if cancellation aborts I/O.
 func watchNativeExpiry(ctx context.Context, w nativeDeadlines) func() {
 	done := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() {
+	expire := func() {
 		defer close(done)
 		past := time.Unix(1, 0)
 		_ = w.SetReadDeadline(past)
 		_ = w.SetWriteDeadline(past)
-	})
+	}
+	stop := context.AfterFunc(ctx, expire)
 	return func() {
 		if !stop() {
 			<-done
+		} else if ctx.Err() != nil {
+			// A canceled handler may return before AfterFunc starts. Joining
+			// cleanup must still apply expiry before the transport flushes.
+			expire()
 		}
 	}
 }

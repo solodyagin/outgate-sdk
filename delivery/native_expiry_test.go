@@ -134,3 +134,21 @@ func TestNativeExpiryInterruptsRealUpload(t *testing.T) {
 		})
 	}
 }
+
+type countedDeadlines struct{ reads, writes atomic.Int32 }
+
+func (w *countedDeadlines) SetReadDeadline(time.Time) error  { w.reads.Add(1); return nil }
+func (w *countedDeadlines) SetWriteDeadline(time.Time) error { w.writes.Add(1); return nil }
+
+func TestNativeExpiryStopPreservesCancellation(t *testing.T) {
+	for range 1000 {
+		ctx, cancel := context.WithCancel(context.Background())
+		w := &countedDeadlines{}
+		stop := watchNativeExpiry(ctx, w)
+		cancel()
+		stop()
+		if w.reads.Load() != 1 || w.writes.Load() != 1 {
+			t.Fatal("cleanup suppressed native expiry")
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quic-go/quic-go/http3"
 	"github.com/solodyagin/outgate-sdk/httpsig"
 )
 
@@ -117,8 +119,8 @@ func TestHandlerRenewalBlockedCheckerOwnsPoolAndShutdown(t *testing.T) {
 }
 
 func TestHandlerRenewalSignedNativeSSE(t *testing.T) {
-	for _, h2 := range []bool{false, true} {
-		t.Run(map[bool]string{false: "http1", true: "http2"}[h2], func(t *testing.T) {
+	for _, protocol := range []string{"http1", "http2", "http3"} {
+		t.Run(protocol, func(t *testing.T) {
 			f := setupAt(t, httpsig.Gateway, false, time.Now())
 			cfg := renewalHandlerConfig(t, f)
 			var prepares, commits, dispatches, checks atomic.Int32
@@ -155,31 +157,9 @@ func TestHandlerRenewalSignedNativeSSE(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-			der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			leaf, err := x509.ParseCertificate(der)
-			if err != nil {
-				t.Fatal(err)
-			}
-			roots := x509.NewCertPool()
-			roots.AddCert(leaf)
-			server := httptest.NewUnstartedServer(h)
-			server.EnableHTTP2 = h2
-			server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
-			server.StartTLS()
-			defer server.Close()
-			client := server.Client()
-			client.Timeout = 10 * time.Second
-			client.Transport.(*http.Transport).TLSClientConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}
+			client, origin := renewalNativeClient(t, h, protocol)
 			signed := inboundHTTP(t, f)
-			req, err := http.NewRequestWithContext(t.Context(), signed.Method, server.URL+signed.RequestURI, nil)
+			req, err := http.NewRequestWithContext(t.Context(), signed.Method, origin+signed.RequestURI, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -189,9 +169,22 @@ func TestHandlerRenewalSignedNativeSSE(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if protocol == "http3" {
+				response.Body.Close()
+				if response.StatusCode != 503 || commits.Load() != 0 || dispatches.Load() != 0 {
+					t.Fatal("unsupported expiry reached replay/dispatch", response.Status)
+				}
+				if err := h.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Renewal.Active() != 0 {
+					t.Fatal("unsupported transport leaked owner")
+				}
+				return
+			}
 			data, err := io.ReadAll(response.Body)
 			response.Body.Close()
-			if err != nil || response.StatusCode != 200 || len(data) == 0 || (response.ProtoMajor == 2) != h2 {
+			if err != nil || response.StatusCode != 200 || len(data) == 0 || response.ProtoMajor != map[string]int{"http1": 1, "http2": 2, "http3": 3}[protocol] {
 				t.Fatal("stream failed", response.Status, err, response.Proto)
 			}
 			if err := h.Shutdown(t.Context()); err != nil {
@@ -284,4 +277,209 @@ func TestHandlerRenewalAuthorityHardBounds(t *testing.T) {
 			}
 		})
 	}
+}
+
+func renewalNativeClient(t *testing.T, h http.Handler, protocol string) (*http.Client, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	server := httptest.NewUnstartedServer(h)
+	server.EnableHTTP2 = protocol == "http2"
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	client := server.Client()
+	client.Timeout = 10 * time.Second
+	client.Transport.(*http.Transport).TLSClientConfig.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}
+	if protocol == "http3" {
+		packet, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h3 := &http3.Server{Handler: h, TLSConfig: server.TLS.Clone()}
+		done := make(chan error, 1)
+		go func() { done <- h3.Serve(packet) }()
+		t.Cleanup(func() { _ = h3.Close(); _ = packet.Close(); <-done })
+		transport := &http3.Transport{TLSClientConfig: client.Transport.(*http.Transport).TLSClientConfig.Clone()}
+		t.Cleanup(func() { _ = transport.Close() })
+		client = &http.Client{Transport: transport, Timeout: 10 * time.Second}
+		return client, "https://" + packet.LocalAddr().String()
+	}
+	return client, server.URL
+}
+
+// Exercise the recipient boundary on multiplexed native transports. A failed
+// authority must abort its stream while retaining ownership of unfinished work.
+func TestHandlerRenewalNativeSiblingIsolation(t *testing.T) {
+	for _, protocol := range []string{"http2"} {
+		for _, mode := range []string{"revoked", "blocked checker", "blocked cleanup"} {
+			t.Run(protocol+"/"+mode, func(t *testing.T) {
+				f := setupAt(t, httpsig.Gateway, false, time.Now())
+				cfg := renewalHandlerConfig(t, f)
+				cfg.Renewal, _ = NewSecurityRenewal(RenewalOptions{MaxActive: 2, Interval: 10 * time.Millisecond, Timeout: 100 * time.Millisecond})
+				var failed atomic.Bool
+				var prepares, commits, dispatches atomic.Int32
+				cfg.Prepare = func(context.Context, *tls.ConnectionState, httpsig.Request) (Key, Binding, error) {
+					prepares.Add(1)
+					return f.key, f.binding, nil
+				}
+				cfg.ReplayStore = replayFunc(func(context.Context, httpsig.Reservation) error { commits.Add(1); return nil })
+				checkerEntered, checkerRelease := make(chan struct{}), make(chan struct{})
+				cleanupEntered, cleanupRelease := make(chan struct{}), make(chan struct{})
+				var checkerOnce, cleanupOnce sync.Once
+				defer checkerOnce.Do(func() { close(checkerRelease) })
+				defer cleanupOnce.Do(func() { close(cleanupRelease) })
+				cfg.BindRenewal = func(_ context.Context, _ *tls.ConnectionState, meta httpsig.Request, _ Verified, _ Key) (RenewalAuthority, error) {
+					target := meta.RawURI == f.request.RawURI
+					return RenewalAuthority{ExpiresAt: time.Now().Add(time.Minute), Check: func(context.Context) (time.Time, error) {
+						if target && failed.Load() {
+							if mode == "blocked checker" {
+								close(checkerEntered)
+								<-checkerRelease
+							}
+							return time.Time{}, ErrForbidden
+						}
+						return time.Now().Add(time.Second), nil
+					}}, nil
+				}
+				siblingsDone := make(chan struct{})
+				var siblingOnce sync.Once
+				defer siblingOnce.Do(func() { close(siblingsDone) })
+				addresses := make(chan string, 2)
+				h, err := NewManagedHandler(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					dispatches.Add(1)
+					addresses <- r.RemoteAddr
+					_, _ = io.WriteString(w, "data: start\n\n")
+					w.(http.Flusher).Flush()
+					if r.RequestURI == f.request.RawURI {
+						<-r.Context().Done()
+						return
+					}
+					select {
+					case <-siblingsDone:
+					case <-r.Context().Done():
+						t.Error("sibling canceled", context.Cause(r.Context()))
+						return
+					}
+					_, _ = io.WriteString(w, "data: end\n\n")
+				}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if mode == "blocked cleanup" && r.RequestURI == f.request.RawURI {
+						r.Body = &renewalCleanupBody{ReadCloser: r.Body, entered: cleanupEntered, release: cleanupRelease}
+					}
+					h.ServeHTTP(w, r)
+				})
+				client, origin := renewalNativeClient(t, wrapped, protocol)
+				send := func(sibling bool) *http.Response {
+					requestFixture := f
+					if sibling {
+						requestFixture.request.RawURI += "&sibling=1"
+					}
+					signed := inboundHTTP(t, requestFixture)
+					req, err := http.NewRequestWithContext(t.Context(), signed.Method, origin+signed.RequestURI, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					req.Host, req.Header = signed.Host, signed.Header
+					response, err := client.Do(req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if response.StatusCode != 200 {
+						response.Body.Close()
+						t.Fatal(response.Status)
+					}
+					return response
+				}
+				target := send(false)
+				defer target.Body.Close()
+				sibling := send(true)
+				defer sibling.Body.Close()
+				if a, b := <-addresses, <-addresses; a != b {
+					t.Fatal("streams used different connections")
+				}
+				failed.Store(true)
+				_, readErr := io.ReadAll(target.Body)
+				if readErr == nil {
+					t.Fatal("failed authority completed normally")
+				}
+				if mode == "blocked checker" {
+					waitRenewal(t, checkerEntered)
+				}
+				if mode == "blocked cleanup" {
+					waitRenewal(t, cleanupEntered)
+				}
+				if mode != "revoked" {
+					if cfg.Renewal.Active() != 2 {
+						t.Fatal("unfinished owner released")
+					}
+					rejected := sendRenewalRequest(t, client, origin, inboundHTTP(t, f))
+					if rejected.StatusCode != 429 || rejected.Header.Get("Retry-After") != "1" {
+						t.Fatal("missing saturation", rejected.Status)
+					}
+					rejected.Body.Close()
+					ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+					if h.Shutdown(ctx) == nil {
+						t.Error("shutdown lost active owners")
+					}
+					cancel()
+				}
+				checkerOnce.Do(func() { close(checkerRelease) })
+				cleanupOnce.Do(func() { close(cleanupRelease) })
+				siblingOnce.Do(func() { close(siblingsDone) })
+				data, err := io.ReadAll(sibling.Body)
+				if err != nil || string(data) != "data: start\n\ndata: end\n\n" {
+					t.Fatal("sibling failed", string(data), err)
+				}
+				if err := h.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if cfg.Renewal.Active() != 0 || prepares.Load() != 2 || commits.Load() != 2 || dispatches.Load() != 2 {
+					t.Fatal("leaked owner or repeated admission")
+				}
+			})
+		}
+	}
+}
+
+type renewalCleanupBody struct {
+	io.ReadCloser
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *renewalCleanupBody) Close() error {
+	close(b.entered)
+	<-b.release
+	return b.ReadCloser.Close()
+}
+
+func sendRenewalRequest(t *testing.T, client *http.Client, origin string, signed *http.Request) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), signed.Method, origin+signed.RequestURI, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host, req.Header = signed.Host, signed.Header
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
 }

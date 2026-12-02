@@ -170,6 +170,13 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 	var native nativeDeadlines
 	if c.NativeExpiry {
 		var ok bool
+		// quic-go HTTP/3 deadlines interrupt local operations but do not
+		// reset the peer stream while cleanup/checkers are still running.
+		// Until a native reset adapter exists, reject before replay commit.
+		if r.ProtoMajor > 2 {
+			reject(w, ErrUnavailable)
+			return
+		}
 		native, ok = deadlineWriter(w)
 		if !ok {
 			reject(w, ErrUnavailable)
