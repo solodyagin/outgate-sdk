@@ -34,6 +34,10 @@ func watchNativeExpiry(ctx context.Context, w nativeDeadlines) func() {
 	done := make(chan struct{})
 	expire := func() {
 		defer close(done)
+		if stream, ok := w.(interface{ AbortStream() }); ok {
+			stream.AbortStream()
+			return
+		}
 		past := time.Unix(1, 0)
 		_ = w.SetReadDeadline(past)
 		_ = w.SetWriteDeadline(past)

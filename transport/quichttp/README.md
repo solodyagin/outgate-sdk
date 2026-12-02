@@ -36,3 +36,14 @@ transport и ждёт HTTP/3 cleanup, включая активные handlers. 
 новым context разрешён. Закрытый carrier сам по себе не доказывает cleanup.
 На Service запускается не более одной cleanup-задачи даже при concurrent/repeated
 Shutdown; timeout не создаёт replacement workers. Это ожидание handler execution, не асинхронных app Read/Close после его возврата.
+
+`Service` использует публичный quic-go `RawServerConn` для HTTP/3 parsing/framing,
+собственный accept loop и writer capability `AbortStream()`. Она reset-ит оба
+направления только текущего QUIC stream (`H3_REQUEST_CANCELLED`) без ожидания
+handler/checker/body cleanup и без hijack. `delivery.NativeExpiry` использует её
+для signed security expiry/renewal; без capability HTTP/3 отклоняется до replay.
+Lookup native stream существует только до actual завершения HTTP/3 handler.
+Close/Shutdown join-ят accept loops, HTTP/3 handlers и unidirectional workers;
+истечение ожидания не освобождает borrowed state. Это не включает trusted
+production authority binder, replay recovery barrier или end-to-end gateway
+приёмку обеих signing legs.

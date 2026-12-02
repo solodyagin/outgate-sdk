@@ -30,6 +30,8 @@ type Service struct {
 	closeOnce sync.Once
 	closeDone chan struct{}
 	closeErr  error
+	serveDone chan struct{}
+	streams   sync.Map // native stream IDs, present only during HTTP/3 handling
 	ceiling   uint64
 	active    int
 	idle      chan struct{}
@@ -50,7 +52,7 @@ func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, e
 	slots := make(chan struct{}, limits.MaxInflight)
 	idle := make(chan struct{})
 	close(idle)
-	s := &Service{carrier: carrier, conn: conn, idle: idle, closeDone: make(chan struct{})}
+	s := &Service{carrier: carrier, conn: conn, idle: idle, closeDone: make(chan struct{}), serveDone: make(chan struct{})}
 	s.server = &http3.Server{MaxHeaderBytes: limits.MaxHeaderBytes, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		s.gate.Lock()
 		if s.closed {
@@ -118,7 +120,15 @@ func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, e
 		if carrier.Err() != nil {
 			panic(http.ErrAbortHandler)
 		}
-		handler.ServeHTTP(w, req)
+		body, ok := req.Body.(interface{ StreamID() quic.StreamID })
+		if !ok {
+			panic(http.ErrAbortHandler)
+		}
+		stream, ok := s.streams.Load(body.StreamID())
+		if !ok {
+			panic(http.ErrAbortHandler)
+		}
+		handler.ServeHTTP(&nativeWriter{ResponseWriter: w, stream: stream.(*quic.Stream)}, req)
 	})}
 	return s, nil
 }
@@ -164,10 +174,14 @@ func (s *Service) Active() int { s.gate.Lock(); defer s.gate.Unlock(); return s.
 // Serve blocks for the connection lifetime. Only the registered reverse
 // connection is served; no TCP/UDP listener or additional dial is created.
 func (s *Service) Serve() error {
-	if !s.started.CompareAndSwap(false, true) {
+	s.gate.Lock()
+	if s.closed || !s.started.CompareAndSwap(false, true) {
+		s.gate.Unlock()
 		return v1.ErrProtocol
 	}
-	err := s.server.ServeQUICConn(s.conn)
+	s.gate.Unlock()
+	defer close(s.serveDone)
+	err := s.serveNative()
 	_ = s.carrier.Close()
 	if cause := context.Cause(s.conn.Context()); cause != nil {
 		err = cause
@@ -184,6 +198,9 @@ func (s *Service) beginClose() {
 		_ = s.carrier.Close()
 		go func() {
 			s.closeErr = s.server.Close()
+			if s.started.Load() {
+				<-s.serveDone
+			}
 			close(s.closeDone)
 		}()
 	})

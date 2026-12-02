@@ -19,6 +19,10 @@ import (
 
 	"github.com/quic-go/quic-go/http3"
 	"github.com/solodyagin/outgate-sdk/httpsig"
+	"github.com/solodyagin/outgate-sdk/internal/quictest"
+	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
+	"github.com/solodyagin/outgate-sdk/transport/quiccontrol"
+	"github.com/solodyagin/outgate-sdk/transport/quichttp"
 )
 
 func renewalHandlerConfig(t *testing.T, f fixture) HandlerConfig {
@@ -119,7 +123,7 @@ func TestHandlerRenewalBlockedCheckerOwnsPoolAndShutdown(t *testing.T) {
 }
 
 func TestHandlerRenewalSignedNativeSSE(t *testing.T) {
-	for _, protocol := range []string{"http1", "http2", "http3"} {
+	for _, protocol := range []string{"http1", "http2", "http3", "reverse-http3"} {
 		t.Run(protocol, func(t *testing.T) {
 			f := setupAt(t, httpsig.Gateway, false, time.Now())
 			cfg := renewalHandlerConfig(t, f)
@@ -184,7 +188,7 @@ func TestHandlerRenewalSignedNativeSSE(t *testing.T) {
 			}
 			data, err := io.ReadAll(response.Body)
 			response.Body.Close()
-			if err != nil || response.StatusCode != 200 || len(data) == 0 || response.ProtoMajor != map[string]int{"http1": 1, "http2": 2, "http3": 3}[protocol] {
+			if err != nil || response.StatusCode != 200 || len(data) == 0 || response.ProtoMajor != map[string]int{"http1": 1, "http2": 2, "http3": 3, "reverse-http3": 3}[protocol] {
 				t.Fatal("stream failed", response.Status, err, response.Proto)
 			}
 			if err := h.Shutdown(t.Context()); err != nil {
@@ -281,6 +285,9 @@ func TestHandlerRenewalAuthorityHardBounds(t *testing.T) {
 
 func renewalNativeClient(t *testing.T, h http.Handler, protocol string) (*http.Client, string) {
 	t.Helper()
+	if protocol == "reverse-http3" {
+		return renewalReverseClient(t, h)
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +331,7 @@ func renewalNativeClient(t *testing.T, h http.Handler, protocol string) (*http.C
 // Exercise the recipient boundary on multiplexed native transports. A failed
 // authority must abort its stream while retaining ownership of unfinished work.
 func TestHandlerRenewalNativeSiblingIsolation(t *testing.T) {
-	for _, protocol := range []string{"http2"} {
+	for _, protocol := range []string{"http2", "reverse-http3"} {
 		for _, mode := range []string{"revoked", "blocked checker", "blocked cleanup"} {
 			t.Run(protocol+"/"+mode, func(t *testing.T) {
 				f := setupAt(t, httpsig.Gateway, false, time.Now())
@@ -482,4 +489,41 @@ func sendRenewalRequest(t *testing.T, client *http.Client, origin string, signed
 		t.Fatal(err)
 	}
 	return response
+}
+
+func renewalReverseClient(t *testing.T, h http.Handler) (*http.Client, string) {
+	t.Helper()
+	sc, gc := quictest.Pair(t, true, v1.QUICALPN)
+	reg, ack := quictest.Fixtures(t, true)
+	type accepted struct {
+		carrier *quiccontrol.Carrier
+		err     error
+	}
+	result := make(chan accepted, 1)
+	go func() {
+		carrier, err := quiccontrol.Accept(t.Context(), gc, quiccontrol.Options{}, func(context.Context, tls.ConnectionState, []byte, v1.Register) (v1.RegisterAck, error) {
+			return ack, nil
+		})
+		result <- accepted{carrier, err}
+	}()
+	carrier, _, err := quiccontrol.Open(t.Context(), sc, quiccontrol.Options{}, []byte("test-only-grant"), reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := <-result
+	if peer.err != nil {
+		t.Fatal(peer.err)
+	}
+	service, err := quichttp.NewService(carrier, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- service.Serve() }()
+	gateway, err := quichttp.NewGateway(peer.carrier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gateway.Close(); _ = service.Close(); <-done })
+	return &http.Client{Transport: gateway, Timeout: 10 * time.Second}, "https://gateway.example:9443"
 }

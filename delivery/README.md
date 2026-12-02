@@ -88,14 +88,17 @@ transport ResponseWriter. Поддержка обеих операций обя�
 Expiry только ужесточает deadlines при cancellation, не сбрасывает исходные
 transport deadlines. Callback завершает оба направления и join-ится до возврата
 handler; ownership body/handlers сохраняется. При HTTP/1 deadlines относятся к
-connection; HTTP/2 ограничивает affected stream. NativeExpiry на HTTP/3 сейчас
-отклоняется с503 до replay reserve/dispatch: deadlines quic-go не гарантируют
-немедленный reset peer stream при blocked checker/body cleanup. Нужен отдельный
-native reset adapter; renewal через текущий reverse HTTP/3 не включается.
+connection; HTTP/2 ограничивает affected stream. Для HTTP/3 trusted writer должен
+дополнительно предоставлять `AbortStream()`: немедленный concurrent-safe reset
+обоих направлений ровно этого stream без освобождения handler/body owners.
+`quichttp.Service` предоставляет эту capability без hijacking HTTP framing.
+Обычный quic-go ResponseWriter имеет только deadlines и получает503 до replay
+reserve/dispatch; presence deadline методов не гарантирует peer reset.
 Режим по умолчанию выключен для совместимости с custom writers. Для renewal этот режим обязателен. Без renewal incoming lease≤5s сохранён. Реальные upload cancellation checks
 выполнены для native HTTP/1 и HTTP/2; signed SSE дольше5s проверяется на обоих.
 HTTP/2 same-connection siblings сохраняются при revoke/blocked checker/cleanup;
-реальный HTTP/3 проверяет fail-closed rejection до replay/dispatch.
+reverse HTTP/3 проверяет те же scenarios и signed SSE дольше5s. Обычный HTTP/3
+без reset adapter проверяет fail-closed rejection до replay/dispatch.
 
 `delivery.NewHandler` принимает `HandlerConfig` и прикладной `http.Handler`. В SDK Client укажите эту конфигурацию через `client.Config.IncomingDelivery`. Client сверяет target, instance, version и mount с текущей регистрацией QUIC и использует её режим preserve/strip.
 

@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -26,7 +27,17 @@ func must(t *testing.T, err error) {
 }
 func Fixtures(t *testing.T, production bool) (v1.Register, v1.RegisterAck) {
 	t.Helper()
-	b, err := os.ReadFile("../../tests/fixtures/protocol/v1/control-messages.json")
+	// Tests in both top-level packages and transport packages use this helper.
+	var b []byte
+	var err error
+	root := "."
+	for range 4 {
+		b, err = os.ReadFile(filepath.Join(root, "tests/fixtures/protocol/v1/control-messages.json"))
+		if !os.IsNotExist(err) {
+			break
+		}
+		root = filepath.Join(root, "..")
+	}
 	must(t, err)
 	var corpus struct{ Positive []json.RawMessage }
 	must(t, json.Unmarshal(b, &corpus))
