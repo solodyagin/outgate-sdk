@@ -1,5 +1,5 @@
 // Package revocation stores trusted recipient user-revocation snapshots.
-// It does not authenticate or fetch snapshots from the network.
+// SQLite accepts trusted snapshots; Synchronizer supplies explicit service-mTLS fetching.
 package revocation
 
 import (
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -57,6 +58,9 @@ type SQLite struct {
 	closed, broken, needsFull bool
 	until                     time.Time
 	clock                     func() time.Time
+	syncOwner                 *Synchronizer
+	invalidations             atomic.Uint64
+	validatedGeneration       uint64
 }
 
 const schema = `
@@ -259,12 +263,20 @@ func (s *SQLite) metadata(ctx context.Context, r reader) (uint64, int64, error) 
 
 // Apply commits entries and cursor atomically with WAL/FULL. Any failed update
 // closes freshness and requires Full recovery; known revocations remain durable.
-func (s *SQLite) Apply(ctx context.Context, u Update) error {
+func (s *SQLite) Apply(ctx context.Context, u Update) error { return s.apply(ctx, u, nil) }
+
+func (s *SQLite) invalidate() { s.invalidations.Add(1) }
+
+func (s *SQLite) apply(ctx context.Context, u Update, owner *Synchronizer) error {
 	if err := s.lock(ctx); err != nil {
 		return err
 	}
 	defer s.unlock()
-	priorFull := s.needsFull || !s.clock().Before(s.until)
+	if s.syncOwner != nil && s.syncOwner != owner {
+		return ErrInUse
+	}
+	generation := s.invalidations.Load()
+	priorFull := s.needsFull || s.validatedGeneration != generation || !s.clock().Before(s.until)
 	s.needsFull = true
 	s.until = time.Time{}
 	now := s.clock()
@@ -326,6 +338,7 @@ func (s *SQLite) Apply(ctx context.Context, u Update) error {
 		return ErrUnavailable
 	}
 	s.needsFull = false
+	s.validatedGeneration = generation
 	s.until = u.ValidUntil
 	return nil
 }
@@ -340,8 +353,9 @@ func (s *SQLite) CheckUser(ctx context.Context, id delegation.Identity) (time.Ti
 		return time.Time{}, err
 	}
 	defer s.unlock()
+	generation := s.invalidations.Load()
 	now := s.clock()
-	if !s.filesOK() || s.needsFull || !now.Before(s.until) {
+	if !s.filesOK() || s.needsFull || s.validatedGeneration != generation || !now.Before(s.until) {
 		return time.Time{}, ErrUnavailable
 	}
 	if id.Target != s.config.ServiceID || !text(id.Issuer, 2048) || !text(id.SessionID, 256) || !text(id.TokenID, 256) || !text(id.KeyID, 256) || !text(id.Subject, 256) || !text(id.Actor, 64) || !now.Before(id.ExpiresAt) {
@@ -385,7 +399,7 @@ func (s *SQLite) CheckUser(ctx context.Context, id delegation.Identity) (time.Ti
 		s.broken = true
 		return time.Time{}, ErrUnavailable
 	}
-	if !s.clock().Before(until) {
+	if s.invalidations.Load() != generation || !s.clock().Before(until) {
 		return time.Time{}, ErrUnavailable
 	}
 	return until, nil
@@ -402,6 +416,9 @@ func (s *SQLite) Close() error {
 	defer s.unlock()
 	if s.closed {
 		return nil
+	}
+	if s.syncOwner != nil {
+		return ErrInUse
 	}
 	s.closed = true
 	err := s.db.Close()
@@ -444,6 +461,6 @@ func (s *SQLite) Position(ctx context.Context) (Position, error) {
 	if err != nil {
 		return Position{}, err
 	}
-	full := s.needsFull || !s.clock().Before(s.until)
+	full := s.needsFull || s.validatedGeneration != s.invalidations.Load() || !s.clock().Before(s.until)
 	return Position{Epoch: s.config.Epoch, Cursor: cursor, FullRequired: full, ValidUntil: s.until}, nil
 }
