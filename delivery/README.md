@@ -47,6 +47,29 @@ user issuer/sid/jti; retained mutable данные копируются. Check �
 сессию/маршрут/ключ и не повторяет rate charge, Prepare, nonce или dispatch.
 Это trusted runtime integration contract, а не встроенный revocation backend.
 
+`BindRuntimeRenewal(config, RuntimeAuthorityConfig{Lookup, CheckUser})` устанавливает
+готовый binder этого контракта, требует explicit pool/native expiry и запрещает
+custom BindRenewal override. Prepare/Authorize сохраняются. Lookup получает
+verified binding, SPKI SHA256, исходные method/raw URI и verified user identity;
+обязан получить согласованный текущий snapshot из доверенного runtime, проверяя
+точные registration/session/grant и policy user/background. AuthorityState
+требует active session/grant, разрешённую policy, exact binding/SPKI/HMAC ID и
+bytes (сравнение SHA256 fingerprint), непустой session ID и положительные
+session/grant/key expiry, current key-health и durable replay-ready deadlines.
+Все нулевые/истёкшие значения отклоняются. После первого snapshot session ID
+фиксируется; смена key bytes при прежнем ID также отменяет exchange. Исходные
+certificate/JWT/session/grant/key сроки не продлеваются новым snapshot.
+Для user deliveries обязателен отдельный CheckUser с исходной verified identity
+(issuer/sid/jti/issuer key); background не создаёт фиктивного пользователя.
+Callbacks не должны повторять rate/signature/nonce/dispatch и обязаны соблюдать
+context; Lookup не может заменять проверку key health наличием cached key.
+
+Binder возвращает `RenewalAuthority.FreshUntil`: он дополнительно ограничивает
+первый Authorize lease свежестью snapshot ещё до первого renewal tick. Это поле
+необязательно для прежних custom binders; если задано, обязано быть future≤5s.
+Snapshot источник, durable revocation sync/cursors и HTTP endpoints этим API
+не создаются; без реальных источников binder не является production enablement.
+
 Admission и replay остаются ≤5s. Только после commit отдельный exchange context
 продлевает freshness, сохраняя исходные certificate/JWT/session/grant/parent
 hard bounds. Один sequential checker возвращает future lease≤5s и не позже

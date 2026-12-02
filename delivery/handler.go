@@ -160,6 +160,13 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 			reject(w, ErrUnavailable)
 			return
 		}
+		if !authority.FreshUntil.IsZero() {
+			if !now().Before(authority.FreshUntil) || authority.FreshUntil.After(now().Add(5*time.Second)) {
+				reject(w, ErrUnavailable)
+				return
+			}
+			until = minTime(until, authority.FreshUntil)
+		}
 		hard = minTime(hard, authority.ExpiresAt)
 		until = minTime(until, hard)
 	}

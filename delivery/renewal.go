@@ -28,7 +28,10 @@ type RenewalOptions struct {
 // The runtime must keep all borrowed stores alive until Handler.Shutdown returns.
 type RenewalAuthority struct {
 	ExpiresAt time.Time
-	Check     func(context.Context) (time.Time, error)
+	// FreshUntil optionally tightens the initial Authorize lease using the state
+	// observed during binding. It must be future and no later than now+5s.
+	FreshUntil time.Time
+	Check      func(context.Context) (time.Time, error)
 }
 
 // SecurityRenewal reserves capacity for incoming exchange renewal. It must not
