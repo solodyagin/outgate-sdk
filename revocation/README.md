@@ -66,3 +66,9 @@ atomic rollback при write failure, scope/issuer isolation, gap/epoch/stale/qu
 WAL/DB loss/replacement, clock rollback, concurrent reads/updates и реальный
 signed reverse HTTP3 user revoke через delivery binder. Power-loss, native Windows
 runtime, storage load и полный production revocation transport остаются отдельно.
+
+Wire user-профиль теперь задан нормативным gateway `docs/revocations.md` и
+локальным `docs/user-revocations.schema.json`; строгий codec находится в
+`protocol/v1` (`DecodeUserRevocationsResponse`/`EncodeUserRevocationsResponse`).
+Он не аутентифицирует источник и не переводит ответ в trusted Update.
+HTTPS endpoint/fetcher/scheduler и credential revocations остаются отдельной работой.

@@ -6,6 +6,7 @@
 
 | Задача | Разделы ТЗ / protocol | Начальные файлы и целевая проверка |
 |---|---|---|
+| Filtered user revocation HTTPS contract | ТЗ 5.5.4, protocol 9.5; gateway `docs/revocations.md` | `docs/user-revocations.schema.json`, `tests/fixtures/revocations/v1`, SDK `protocol/v1/revocations.go`; `contracts` |
 | Wire messages, paths, discovery codec | ТЗ 3.2–3.3, 3.22, 4; protocol 2–7, 10–12 | `protocol/v1`, нужные definitions в `docs/*schema.json`, соответствующие fixtures; `package ./protocol/v1`, `contracts` |
 | WSS HTTP/WS state и budgets | ТЗ 3.7, 3.11, 4.3–4.5; protocol 4, 6–7, 11–12 | [wssstate](../wssstate/README.md), `wssstate/state.go`, тесты; `package ./wssstate` |
 | Session readiness / security lease renewal / drain / fence | ТЗ 3.7, 3.21, 5.6; protocol 8 | [sessionstate](../sessionstate/README.md), `sessionstate`, [quicsession](../transport/quicsession/README.md); `package ./sessionstate ./transport/quicsession` |

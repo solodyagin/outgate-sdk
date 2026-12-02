@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://outgate.dev/schemas/user-revocations-v1.json",
+  "title": "Filtered user revocation response v1",
+  "description": "HTTPS user profile only. The normative semantic and byte bounds are in docs/revocations.md; schema validation alone is insufficient.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "service_id",
+    "scope",
+    "epoch",
+    "full",
+    "gap",
+    "base_cursor",
+    "cursor",
+    "observed_at",
+    "valid_until",
+    "entries"
+  ],
+  "properties": {
+    "service_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "scope": {
+      "const": "user"
+    },
+    "epoch": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "not": {
+        "const": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    "full": {
+      "type": "boolean"
+    },
+    "gap": {
+      "type": "boolean"
+    },
+    "base_cursor": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Canonical uint64 decimal string; semantic validator also checks overflow."
+    },
+    "cursor": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Canonical uint64 decimal string; semantic validator also checks overflow."
+    },
+    "observed_at": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Whole Unix seconds, 1..9223372036, encoded as a canonical decimal string."
+    },
+    "valid_until": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Whole Unix seconds, 1..9223372036, encoded as a canonical decimal string."
+    },
+    "entries": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "issuer",
+          "value",
+          "expires_at"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "sid",
+              "jti",
+              "issuer_key"
+            ]
+          },
+          "issuer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "UTF-8 byte length at most 2048; schema maxLength is only a character bound."
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+            "description": "UTF-8 byte length at most 256; schema maxLength is only a character bound."
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "description": "Whole Unix seconds, 1..9223372036, encoded as a canonical decimal string."
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "full": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "base_cursor": {
+            "const": "0"
+          },
+          "gap": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "gap": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "full": {
+            "const": false
+          },
+          "entries": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
+}

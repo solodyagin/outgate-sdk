@@ -1,0 +1,215 @@
+{
+  "positive": [
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "18446744073709551615",
+      "observed_at": "1796212800",
+      "valid_until": "1796212830",
+      "entries": [
+        {
+          "kind": "sid",
+          "issuer": "https://issuer.example",
+          "value": "session-1",
+          "expires_at": "1796213100"
+        }
+      ]
+    },
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": false,
+      "base_cursor": "18446744073709551615",
+      "cursor": "18446744073709551615",
+      "observed_at": "1796212800",
+      "valid_until": "1796212830",
+      "entries": []
+    },
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": false,
+      "base_cursor": "1",
+      "cursor": "2",
+      "observed_at": "1796212800",
+      "valid_until": "1796212830",
+      "entries": [
+        {
+          "kind": "jti",
+          "issuer": "https://issuer.example",
+          "value": "session-1",
+          "expires_at": "1796213100"
+        }
+      ]
+    },
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": true,
+      "base_cursor": "7",
+      "cursor": "3",
+      "observed_at": "1796212800",
+      "valid_until": "1796212800",
+      "entries": []
+    },
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "0",
+      "observed_at": "1796212800",
+      "valid_until": "1796212830",
+      "entries": []
+    },
+    {
+      "service_id": "api",
+      "scope": "user",
+      "epoch": "0100000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "18446744073709551615",
+      "observed_at": "1796212800",
+      "valid_until": "1796212830",
+      "entries": [
+        {
+          "kind": "issuer_key",
+          "issuer": "https://issuer.example",
+          "value": "session-1",
+          "expires_at": "1796213100"
+        }
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "name": "wrong-scope",
+      "json": "{\"service_id\":\"api\",\"scope\":\"credential\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "zero-epoch",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "upper-epoch",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "number-cursor",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":1,\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "overflow",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551616\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "leading-zero",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"01\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "full-base",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"1\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "full-gap",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "long-lease",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212831\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "zero-lease",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212800\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "zero-observation",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"0\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "timestamp-overflow",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"9223372037\",\"valid_until\":\"9223372038\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "null-entries",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":null}"
+    },
+    {
+      "name": "unknown-field",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}],\"extra\":true}"
+    },
+    {
+      "name": "null-full",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":null,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "delta-backward",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":false,\"base_cursor\":\"18446744073709551615\",\"cursor\":\"2\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "heartbeat-entries",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":false,\"base_cursor\":\"18446744073709551615\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "duplicate-entry",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"},{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "expired-entry",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796212800\"}]}"
+    },
+    {
+      "name": "unknown-kind",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"service\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "entry-unknown-field",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\",\"extra\":\"x\"}]}"
+    },
+    {
+      "name": "issuer-control",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"bad\\tissuer\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "value-byte-bound",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "gap-lease",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[]}"
+    },
+    {
+      "name": "gap-entries",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212800\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "duplicate-key",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"full\":false,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "trailing-json",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}{}"
+    },
+    {
+      "name": "escaped-cursor",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"\\u0031\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"session-1\",\"expires_at\":\"1796213100\"}]}"
+    },
+    {
+      "name": "unpaired-surrogate",
+      "json": "{\"service_id\":\"api\",\"scope\":\"user\",\"epoch\":\"0100000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551615\",\"observed_at\":\"1796212800\",\"valid_until\":\"1796212830\",\"entries\":[{\"kind\":\"sid\",\"issuer\":\"https://issuer.example\",\"value\":\"\\ud800\",\"expires_at\":\"1796213100\"}]}"
+    }
+  ]
+}

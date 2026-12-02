@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACTS = ['tests/fixtures/protocol/v1/verify.py', 'tests/fixtures/discovery/v1/verify.py']
+CONTRACTS = ['tests/fixtures/revocations/v1/verify.py', 'tests/fixtures/protocol/v1/verify.py', 'tests/fixtures/discovery/v1/verify.py']
 SMOKE = False
 
 
