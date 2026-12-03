@@ -58,7 +58,9 @@ Returned errors contain no URL, body, raw issuer/user identifiers or credentials
 There is no operation lookup or built-in persistence of pending commands. The
 application must not turn a generic error handler into automatic POST/key retry.
 
-Timeout takes the minimum with caller/certificate/credential deadlines. Admission
+Timeout takes the minimum with caller/certificate/credential deadlines. Absolute
+deadlines are checked after I/O cleanup and decoding, even if a cancellation
+timer is delayed by the scheduler. Admission
 is retained through actual response Read/Close and asynchronous upload Close.
 Cancellation/timeout never creates replacement workers or releases a live owner.
 `Shutdown(ctx)` stops admission, cancels attempts and waits for cleanup; a shutdown

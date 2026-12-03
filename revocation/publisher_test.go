@@ -472,3 +472,44 @@ func TestPublicationKeyWindowBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestPublisherAbsoluteDeadlineDoesNotDependOnContextTimer(t *testing.T) {
+	start := time.Now().UTC()
+	hard := start.Add(time.Hour)
+	ctx, cancel := context.WithDeadline(t.Context(), hard)
+	defer cancel()
+	p := &Publisher{ctx: context.Background(), notBefore: start.Add(-time.Hour), expires: hard.Add(time.Hour)}
+	// The real context is still live. Model observation just before/at/after its
+	// deadline independently of whether a timer goroutine has published cancel.
+	for _, c := range []struct {
+		now   time.Time
+		valid bool
+	}{{start, true}, {hard.Add(-time.Nanosecond), true}, {hard, false}, {hard.Add(time.Nanosecond), false}, {start.Add(-time.Nanosecond), false}} {
+		if ctx.Err() != nil {
+			t.Fatal("test context canceled unexpectedly")
+		}
+		if p.current(ctx, start, c.now) != c.valid {
+			t.Fatal("absolute publication deadline boundary", c.now, c.valid)
+		}
+	}
+}
+
+func TestPublisherExactResponseBoundAndMaximumRevision(t *testing.T) {
+	key := publisherKey(time.Now())
+	command := publisherCommand()
+	command.ExpectedRevision = v1.U64(math.MaxUint64 - 1)
+	c, _ := publisherFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		decoded := readPublisherCommand(t, r)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		data, err := v1.EncodeSessionRevocationReceipt(v1.SessionRevocationReceipt{OperationID: key, Epoch: decoded.Epoch, Revision: v1.U64(math.MaxUint64)})
+		must(t, err)
+		_, _ = io.WriteString(w, string(data)+strings.Repeat(" ", 8192-len(data)))
+	})
+	p := publisher(t, c)
+	receipt, err := p.Publish(t.Context(), key, command)
+	must(t, err)
+	if uint64(receipt.Revision) != math.MaxUint64 {
+		t.Fatal("maximum committed revision truncated")
+	}
+}

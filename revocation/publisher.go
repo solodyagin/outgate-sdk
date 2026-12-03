@@ -176,8 +176,7 @@ func (p *Publisher) Publish(parent context.Context, key string, command v1.Sessi
 	defer cancel()
 	stop := context.AfterFunc(p.ctx, cancel)
 	defer stop()
-	now := time.Now()
-	if p.ctx.Err() != nil || ctx.Err() != nil || now.Before(p.notBefore) || now.Before(started) || !now.Before(p.expires) {
+	if !p.current(ctx, started, time.Now().UTC()) {
 		return v1.SessionRevocationReceipt{}, ErrUnavailable
 	}
 	data, err := v1.EncodeSessionRevocationRequest(command)
@@ -197,7 +196,7 @@ func (p *Publisher) Publish(parent context.Context, key string, command v1.Sessi
 	request.Header.Set("Cache-Control", "no-store")
 	request.Header.Set("Idempotency-Key", key)
 	request.Header.Set("X-Outgate-Deployment-Grant-ID", p.grant)
-	if ctx.Err() != nil || p.ctx.Err() != nil || !publicationKeyCurrent(key, time.Now()) {
+	if !p.current(ctx, started, time.Now().UTC()) || !publicationKeyCurrent(key, time.Now()) {
 		return v1.SessionRevocationReceipt{}, ErrUnavailable
 	}
 	// net/http may close an upload asynchronously after RoundTrip returns.
@@ -212,7 +211,7 @@ func (p *Publisher) Publish(parent context.Context, key string, command v1.Sessi
 	}
 	raw, err := readPublicationResponse(response)
 	<-upload.done
-	if err != nil || ctx.Err() != nil || p.ctx.Err() != nil || time.Now().Before(started) || !time.Now().Before(p.expires) {
+	if err != nil || !p.current(ctx, started, time.Now().UTC()) {
 		return v1.SessionRevocationReceipt{}, ErrPublicationUncertain
 	}
 	if response.StatusCode != http.StatusOK {
@@ -228,7 +227,7 @@ func (p *Publisher) Publish(parent context.Context, key string, command v1.Sessi
 		if response.StatusCode == 405 && (len(response.Header.Values("Allow")) != 1 || response.Header.Get("Allow") != "POST") {
 			return v1.SessionRevocationReceipt{}, ErrPublicationUncertain
 		}
-		if ctx.Err() != nil || p.ctx.Err() != nil {
+		if !p.current(ctx, started, time.Now().UTC()) {
 			return v1.SessionRevocationReceipt{}, ErrPublicationUncertain
 		}
 		return v1.SessionRevocationReceipt{}, &PublicationError{status: response.StatusCode, code: safe.Code}
@@ -237,10 +236,17 @@ func (p *Publisher) Publish(parent context.Context, key string, command v1.Sessi
 	if err != nil || receipt.OperationID != key || receipt.Epoch != p.epoch || uint64(command.ExpectedRevision) == math.MaxUint64 || receipt.Revision != command.ExpectedRevision+1 {
 		return v1.SessionRevocationReceipt{}, ErrPublicationUncertain
 	}
-	if ctx.Err() != nil || p.ctx.Err() != nil {
+	if !p.current(ctx, started, time.Now().UTC()) {
 		return v1.SessionRevocationReceipt{}, ErrPublicationUncertain
 	}
 	return receipt, nil
+}
+
+// A context timer can run late under scheduler pressure. Check absolute bounds
+// as well as cancellation, including after body/upload cleanup and decoding.
+func (p *Publisher) current(ctx context.Context, started, now time.Time) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && ctx.Err() == nil && p.ctx.Err() == nil && !now.Before(started) && !now.Before(p.notBefore) && now.Before(deadline) && now.Before(p.expires)
 }
 
 func publicationStatus(code string) int {
