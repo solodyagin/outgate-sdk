@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -183,6 +184,11 @@ func openSQLite(ctx context.Context, c SQLiteConfig, clock func() time.Time) (*S
 	for i, suffix := range []string{"", "-wal", ".owner"} {
 		f, err := os.Lstat(c.Path + suffix)
 		if err != nil || !f.Mode().IsRegular() {
+			return fail()
+		}
+		// Resolve lazy Windows file IDs before the path can be replaced. Do not
+		// open extra descriptors on Unix: closing one can release SQLite locks.
+		if runtime.GOOS == "windows" && !os.SameFile(f, f) {
 			return fail()
 		}
 		s.files[i] = f

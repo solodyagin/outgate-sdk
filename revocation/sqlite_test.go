@@ -183,14 +183,21 @@ func TestSQLiteExpiryRollbackAndFiles(t *testing.T) {
 				must(t, err)
 				*now = now.Add(-time.Second)
 			case "missing WAL":
+				// Retire idle driver handles, keeping the SQL pool/store open. This
+				// permits real file faults on Windows without testing a closed DB.
+				s.db.SetMaxIdleConns(0)
 				must(t, os.Remove(c.Path+"-wal"))
 			case "replace DB":
+				s.db.SetMaxIdleConns(0)
 				must(t, os.Rename(c.Path, c.Path+".old"))
 				must(t, os.WriteFile(c.Path, []byte("replacement"), 0600))
 			case "missing owner":
 				must(t, os.Remove(c.Path+".owner"))
 			}
 			_, err := s.CheckUser(t.Context(), id)
+			if (mode == "missing WAL" || mode == "replace DB") && !s.broken {
+				t.Fatal("file fence did not detect the fault before SQL reconnect")
+			}
 			if mode == "entry expiry" {
 				must(t, err)
 			} else if !errors.Is(err, ErrUnavailable) {
@@ -345,5 +352,33 @@ func TestSQLiteFailedWriteRetainsCursor(t *testing.T) {
 	must(t, s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM revoked").Scan(&count))
 	if count != 0 {
 		t.Fatal("partial revocation committed")
+	}
+}
+
+func TestSQLiteIdleConnectionRetirementKeepsAuthority(t *testing.T) {
+	s, c, now := setup(t)
+	must(t, s.Apply(t.Context(), update(c, *now, 1)))
+	s.db.SetMaxIdleConns(0)
+	if s.db.Stats().OpenConnections != 0 {
+		t.Fatal("idle driver connection retained")
+	}
+	_, err := s.CheckUser(t.Context(), identity(*now))
+	must(t, err)
+	if s.closed || s.broken {
+		t.Fatal("retiring SQL handles closed the authority")
+	}
+	must(t, s.Apply(t.Context(), update(c, *now, 2)))
+}
+
+func TestSQLiteReplacementBeforeFirstFullIsFenced(t *testing.T) {
+	s, c, now := setup(t)
+	s.db.SetMaxIdleConns(0)
+	must(t, os.Rename(c.Path, c.Path+".old"))
+	must(t, os.WriteFile(c.Path, []byte("replacement"), 0600))
+	if err := s.Apply(t.Context(), update(c, *now, 1)); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("replaced DB accepted before first Full", err)
+	}
+	if !s.broken {
+		t.Fatal("replacement bypassed file identity fence")
 	}
 }

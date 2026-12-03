@@ -327,6 +327,9 @@ func TestSQLiteHealthFailsDuringWarmupOnCorruptionOrMissingFiles(t *testing.T) {
 				_, err := store.db.Exec("UPDATE replay_metadata SET epoch=?", bytes.Repeat([]byte{9}, 32))
 				require(t, err)
 			case "missing_wal":
+				// Windows forbids renaming driver-owned files. Retire only idle
+				// connections: the live pool must reject the fault before reconnect.
+				store.db.SetMaxIdleConns(0)
 				require(t, os.Rename(config.Path+"-wal", config.Path+"-moved"))
 			case "watermark":
 				_, err := store.db.Exec("UPDATE replay_metadata SET clock_ns=?", now.Add(time.Minute).UnixNano())
@@ -335,6 +338,25 @@ func TestSQLiteHealthFailsDuringWarmupOnCorruptionOrMissingFiles(t *testing.T) {
 			if _, err := store.Health(t.Context()); !errors.Is(err, httpsig.ErrReplayUnavailable) {
 				t.Fatal("broken store reported healthy during warmup", err)
 			}
+			if fault == "missing_wal" && !store.broken.Load() {
+				t.Fatal("missing WAL reached SQL instead of file fence")
+			}
 		})
+	}
+}
+
+func TestSQLiteIdleConnectionRetirementPreservesHealth(t *testing.T) {
+	c := testConfig(t)
+	require(t, InitializeSQLite(t.Context(), c))
+	now := time.Now()
+	s := newStore(t, c, &now)
+	s.db.SetMaxIdleConns(0)
+	if s.db.Stats().OpenConnections != 0 {
+		t.Fatal("idle driver connection retained")
+	}
+	_, err := s.Health(t.Context())
+	require(t, err)
+	if s.broken.Load() {
+		t.Fatal("retiring SQL handles broke the authority")
 	}
 }
