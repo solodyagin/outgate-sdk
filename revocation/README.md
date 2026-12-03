@@ -130,5 +130,13 @@ static credentials завершите старый Synchronizer и создай�
 health этим API не реализованы. `CheckUser` по-прежнему не даёт credential/grant,
 registration, policy, JWT signature или replay authority. Credential sync≤2s/
 close≤5s требует отдельного источника и runtime проверки; user polling его не
-заменяет. Gateway endpoint/issuer ingress и end-to-end production acceptance
-остаются незавершёнными.
+заменяет. Gateway GET/POST endpoints реализуются в отдельном repository; production
+authority wiring и end-to-end production acceptance остаются незавершёнными.
+
+## Issuer publisher
+
+`NewPublisher` / `Publish` / `Shutdown` предоставляют отдельный owned fixed-HTTPS
+service-mTLS command client без store, автоматического retry или генерации key.
+См. [publisher API](publisher.md): explicit epoch/key/CAS, strict safe errors и
+receipt binding, uncertain commit handling, ≤2s deadline и actual I/O ownership.
+Он не заменяет Synchronizer и не предоставляет issuer scope/retirement authority.

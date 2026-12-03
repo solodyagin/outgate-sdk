@@ -136,3 +136,8 @@ python3 -B tests/check.py full
 В Windows используйте `python` вместо `python3`. Первая загрузка Go dependencies требует сети; после заполнения cache можно задать `GOPROXY=off`. Проверки используют локальные schema/fixtures и не требуют checkout gateway. Целевые проверки, fuzz и Windows compile описаны в [checks.md](docs/checks.md); версии dependencies, лицензии и SBOM — в [dependencies.md](docs/dependencies.md).
 
 Нормативный контракт: [требования Outgate](https://github.com/solodyagin/outgate/blob/main/docs/requirements.md), [протокол](https://github.com/solodyagin/outgate/blob/main/docs/protocol.md), [credentials](https://github.com/solodyagin/outgate/blob/main/docs/credentials.md). Происхождение локальных schema/fixtures описано в [contract snapshot](docs/contract-snapshot.md). Лицензия SDK — [LICENSE](LICENSE).
+
+Issuer revocation publication: [bounded mTLS Publisher](revocation/publisher.md)
+uses explicit operation/epoch/CAS, strict receipts/safe errors and uncertain commit
+handling with no automatic POST retry. Recipient fetching remains a separate
+[Synchronizer](revocation/README.md) boundary.
