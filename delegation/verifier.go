@@ -86,11 +86,12 @@ type Config struct {
 	ClockSkew time.Duration
 }
 type Verifier struct {
-	mu     sync.RWMutex
-	issuer string
-	claims ClaimMap
-	keys   KeySnapshot
-	skew   time.Duration
+	mu                 sync.RWMutex
+	issuer             string
+	claims             ClaimMap
+	keys               KeySnapshot
+	skew               time.Duration
+	controlled, closed bool
 }
 
 // Identity is returned only after signature/profile/claims checks. It is not a
@@ -114,6 +115,19 @@ func (v Verified) User() (User, error) {
 }
 
 func New(config Config) (*Verifier, error) {
+	v, err := newVerifierProfile(config)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := copyKeys(config.Keys)
+	if err != nil {
+		return nil, err
+	}
+	v.keys = keys
+	return v, nil
+}
+
+func newVerifierProfile(config Config) (*Verifier, error) {
 	u, err := url.Parse(config.Issuer)
 	if err != nil || !text(config.Issuer, 2048) || strings.ContainsFunc(config.Issuer, unicode.IsSpace) || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery || len(config.Issuer) > 2048 || config.ClockSkew < 0 || config.ClockSkew > 30*time.Second {
 		return nil, ErrConfig
@@ -132,11 +146,7 @@ func New(config Config) (*Verifier, error) {
 		seen[claim] = true
 	}
 	m.Attributes = attributes
-	keys, err := copyKeys(config.Keys)
-	if err != nil {
-		return nil, err
-	}
-	return &Verifier{issuer: config.Issuer, claims: m, keys: keys, skew: config.ClockSkew}, nil
+	return &Verifier{issuer: config.Issuer, claims: m, skew: config.ClockSkew}, nil
 }
 func copyKeys(in KeySnapshot) (KeySnapshot, error) {
 	if len(in.Keys) == 0 || len(in.Keys) > 32 || in.LoadedAt.IsZero() || !in.ValidUntil.After(in.LoadedAt) || in.ValidUntil.Sub(in.LoadedAt) > 5*time.Minute {
@@ -155,6 +165,10 @@ func copyKeys(in KeySnapshot) (KeySnapshot, error) {
 // ReplaceKeys atomically publishes an owned bounded snapshot. A loader must
 // authenticate its configured source; there is no unknown-kid network fallback.
 func (v *Verifier) ReplaceKeys(snapshot KeySnapshot) error {
+	return v.replaceKeys(snapshot, false, time.Time{})
+}
+
+func (v *Verifier) replaceKeys(snapshot KeySnapshot, managed bool, deadline time.Time) error {
 	if v == nil {
 		return ErrConfig
 	}
@@ -164,7 +178,7 @@ func (v *Verifier) ReplaceKeys(snapshot KeySnapshot) error {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if keys.LoadedAt.Before(v.keys.LoadedAt) {
+	if v.controlled != managed || v.closed || keys.LoadedAt.Before(v.keys.LoadedAt) || managed && (!time.Now().Before(deadline) || !time.Now().Before(keys.ValidUntil)) {
 		return ErrConfig
 	}
 	v.keys = keys
@@ -271,7 +285,7 @@ func (v *Verifier) Verify(token, caller, target string, now time.Time) (Verified
 	}
 	v.mu.RLock()
 	key := v.keys.Keys[kid]
-	fresh := !now.Before(v.keys.LoadedAt) && now.Before(v.keys.ValidUntil)
+	fresh := !v.closed && !now.Before(v.keys.LoadedAt) && now.Before(v.keys.ValidUntil)
 	v.mu.RUnlock()
 	if key == nil || !fresh {
 		return bad()

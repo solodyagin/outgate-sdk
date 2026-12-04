@@ -80,3 +80,6 @@ shutdown ownership и absolute deadline при delayed context timer. Parser fuz
 публикации соответствующего revision и проверьте integration заново.
 Полные deployment config, background refresh wiring, issuer revocations и real
 signed tunnel acceptance остаются следующей межкомпонентной работой.
+
+[Issuer runtime](issuer.md) предоставляет managed issuer binding и periodic/
+unknown-kid integration поверх этого low-level source без дублирования budget.
