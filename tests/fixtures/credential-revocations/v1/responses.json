@@ -1,0 +1,421 @@
+{
+  "positive": [
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "42",
+      "observed_at": "1796500000",
+      "valid_until": "1796500005",
+      "entries": [
+        {
+          "kind": "service",
+          "service_id": "sender-service",
+          "value": ""
+        },
+        {
+          "kind": "spki_sha256",
+          "service_id": "sender-service",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "kind": "certificate_serial",
+          "service_id": "sender-service",
+          "value": "71ab"
+        },
+        {
+          "kind": "grant_id",
+          "service_id": "sender-service",
+          "value": "AAAAAAAAAAAAAAAAAAAAAA"
+        },
+        {
+          "kind": "hmac_key_id",
+          "service_id": "reports",
+          "value": "recipient-key-1"
+        }
+      ]
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "0",
+      "observed_at": "1796500000",
+      "valid_until": "1796500005",
+      "entries": []
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": false,
+      "base_cursor": "41",
+      "cursor": "42",
+      "observed_at": "1796500000",
+      "valid_until": "1796500005",
+      "entries": [
+        {
+          "kind": "grant_id",
+          "service_id": "sender-service",
+          "value": "AAAAAAAAAAAAAAAAAAAAAA"
+        }
+      ]
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": false,
+      "base_cursor": "18446744073709551615",
+      "cursor": "18446744073709551615",
+      "observed_at": "1796500000",
+      "valid_until": "1796500005",
+      "entries": []
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": false,
+      "gap": true,
+      "base_cursor": "18446744073709551615",
+      "cursor": "0",
+      "observed_at": "1796500000",
+      "valid_until": "1796500000",
+      "entries": []
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "42",
+      "observed_at": "9223372035",
+      "valid_until": "9223372036",
+      "entries": []
+    },
+    {
+      "service_id": "reports",
+      "scope": "credential",
+      "epoch": "0700000000000000000000000000000000000000000000000000000000000000",
+      "full": true,
+      "gap": false,
+      "base_cursor": "0",
+      "cursor": "42",
+      "observed_at": "1796500000",
+      "valid_until": "1796500005",
+      "entries": [
+        {
+          "kind": "hmac_key_id",
+          "service_id": "reports",
+          "value": "Key"
+        },
+        {
+          "kind": "hmac_key_id",
+          "service_id": "Reports",
+          "value": "key"
+        }
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "name": "missing_service_id",
+      "json": "{\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_service_id",
+      "json": "{\"service_id\":null,\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_scope",
+      "json": "{\"service_id\":\"reports\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_scope",
+      "json": "{\"service_id\":\"reports\",\"scope\":null,\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_epoch",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_epoch",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":null,\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_full",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_full",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":null,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_gap",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_gap",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":null,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_base_cursor",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_base_cursor",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":null,\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_cursor",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_cursor",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":null,\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_observed_at",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_observed_at",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":null,\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_valid_until",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "null_valid_until",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":null,\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "missing_entries",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\"}"
+    },
+    {
+      "name": "null_entries",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":null}"
+    },
+    {
+      "name": "bad_scope_user",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"user\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_service_id_bad/service",
+      "json": "{\"service_id\":\"bad/service\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_epoch_00000000000000000000",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_epoch_A1A1A1A1A1A1A1A1A1A1",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_full_1",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":1,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_cursor_18446744073709551616",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"18446744073709551616\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_cursor_42",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":42,\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_observed_at_0",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"0\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_valid_until_1796500006",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500006\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_valid_until_1796500000",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500000\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_valid_until_9223372037",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"9223372037\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "bad_base_cursor_1",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"1\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "delta_rollback",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":false,\"base_cursor\":\"43\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "heartbeat_entries",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":false,\"base_cursor\":\"42\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "gap_entries",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500000\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "gap_lease",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":false,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[]}"
+    },
+    {
+      "name": "full_gap",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":true,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500000\",\"entries\":[]}"
+    },
+    {
+      "name": "duplicate_entry",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"},{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"}]}"
+    },
+    {
+      "name": "entry_service_reports",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"reports\"}]}"
+    },
+    {
+      "name": "entry_spki_sha256_AAAAAAAAAAAAAAA",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}"
+    },
+    {
+      "name": "entry_spki_sha256_aaaaaaaaaaaaaaa",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "name": "entry_certificate_serial_0",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"0\"}]}"
+    },
+    {
+      "name": "entry_certificate_serial_071ab",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"071ab\"}]}"
+    },
+    {
+      "name": "entry_certificate_serial_71AB",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71AB\"}]}"
+    },
+    {
+      "name": "entry_certificate_serial_-1",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"-1\"}]}"
+    },
+    {
+      "name": "entry_certificate_serial_aaaaaaaaaaaaaaa",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "name": "entry_grant_id_AAAAAAAAAAAAAAA",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAA\"}]}"
+    },
+    {
+      "name": "entry_grant_id_AAAAAAAAAAAAAAA",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA=\"}]}"
+    },
+    {
+      "name": "entry_grant_id_AAAAAAAAAAAAAAA",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAB\"}]}"
+    },
+    {
+      "name": "entry_hmac_key_id_bad/key",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"hmac_key_id\",\"service_id\":\"sender-service\",\"value\":\"bad/key\"}]}"
+    },
+    {
+      "name": "entry_hmac_key_id_aaaaaaaaaaaaaaa",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"hmac_key_id\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+    },
+    {
+      "name": "entry_sid_session",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"sid\",\"service_id\":\"sender-service\",\"value\":\"session\"}]}"
+    },
+    {
+      "name": "entry_issuer_key_key",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"issuer_key\",\"service_id\":\"sender-service\",\"value\":\"key\"}]}"
+    },
+    {
+      "name": "entry_hmac_key_id_",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"hmac_key_id\",\"service_id\":\"sender-service\",\"value\":\"\"}]}"
+    },
+    {
+      "name": "entry_service_None",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":null}]}"
+    },
+    {
+      "name": "entry_missing_kind",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"service_id\":\"sender-service\",\"value\":\"\"}]}"
+    },
+    {
+      "name": "entry_missing_service_id",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"value\":\"\"}]}"
+    },
+    {
+      "name": "entry_missing_value",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\"}]}"
+    },
+    {
+      "name": "entry_owner_invalid",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"service/other\",\"value\":\"\"}]}"
+    },
+    {
+      "name": "entry_expiry",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\",\"expires_at\":\"1796500005\"}]}"
+    },
+    {
+      "name": "entry_issuer",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\",\"issuer\":\"https://issuer.example\"}]}"
+    },
+    {
+      "name": "duplicate_root",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "escaped_duplicate",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"\\u0073cope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "case_alias",
+      "json": "{\"service_id\":\"reports\",\"Scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "entry_duplicate",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "entry_escaped_duplicate",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"\\u006bind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "escaped_integer",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"\\u003179650000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "escaped_integer_key",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"\\u006fbserved_at\":\"\\u003179650000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "leading_zero",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"042\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]}"
+    },
+    {
+      "name": "trailing",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"recipient-key-1\"}]} {}"
+    },
+    {
+      "name": "surrogate",
+      "json": "{\"service_id\":\"reports\",\"scope\":\"credential\",\"epoch\":\"0700000000000000000000000000000000000000000000000000000000000000\",\"full\":true,\"gap\":false,\"base_cursor\":\"0\",\"cursor\":\"42\",\"observed_at\":\"1796500000\",\"valid_until\":\"1796500005\",\"entries\":[{\"kind\":\"service\",\"service_id\":\"sender-service\",\"value\":\"\"},{\"kind\":\"spki_sha256\",\"service_id\":\"sender-service\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"kind\":\"certificate_serial\",\"service_id\":\"sender-service\",\"value\":\"71ab\"},{\"kind\":\"grant_id\",\"service_id\":\"sender-service\",\"value\":\"AAAAAAAAAAAAAAAAAAAAAA\"},{\"kind\":\"hmac_key_id\",\"service_id\":\"reports\",\"value\":\"\\ud800\"}]}"
+    },
+    {
+      "name": "depth",
+      "json": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    }
+  ]
+}

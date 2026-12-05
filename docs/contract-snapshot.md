@@ -42,3 +42,16 @@ retention, CAS или commit.
 cmp docs/session-revocations.schema.json ../outgate-sdk/docs/session-revocations.schema.json
 diff -r tests/fixtures/session-revocations/v1 ../outgate-sdk/tests/fixtures/session-revocations/v1
 ```
+
+Credential revocations v1 snapshot от 2026-12-05: нормативный gateway revision
+`c77dc077be45df4e471253d71ab873651295d61a`. `docs/credential-revocations.schema.json` и
+`tests/fixtures/credential-revocations/v1/` скопированы побайтово. Контракт —
+gateway docs/credential-revocations.md, protocol §9.7 и ТЗ §5.5.1/§5.5.4.
+Это independent HTTPS scope=credential с permanent credential targets и bounded
+freshness≤5s. User corpus/tunnel minor/ALPN не менялись. Codec не является durable
+source/store, endpoint, HTTPS synchronizer или production authority.
+
+```bash
+cmp docs/credential-revocations.schema.json ../outgate-sdk/docs/credential-revocations.schema.json
+diff -r tests/fixtures/credential-revocations/v1 ../outgate-sdk/tests/fixtures/credential-revocations/v1
+```

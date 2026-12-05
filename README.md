@@ -141,3 +141,9 @@ Issuer revocation publication: [bounded mTLS Publisher](revocation/publisher.md)
 uses explicit operation/epoch/CAS, strict receipts/safe errors and uncertain commit
 handling with no automatic POST retry. Recipient fetching remains a separate
 [Synchronizer](revocation/README.md) boundary.
+
+Credential revocation v1: `protocol/v1.DecodeCredentialRevocationsResponse` /
+`EncodeCredentialRevocationsResponse` проверяют independent scope=credential,
+permanent service/SPKI/serial/grant/HMAC targets и freshness≤5s. Это codec,
+не production source/store/synchronizer; consumer pins и runtime wiring обновляются
+отдельно. Нормативный контракт — [credential revocations](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).
