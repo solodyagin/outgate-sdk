@@ -129,7 +129,12 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, err)
 		return
 	}
-	verified, err := c.Verifier.Verify(metadata, key, binding, now())
+	var verified Verified
+	if c.Verifier.issuer != nil {
+		verified, err = c.Verifier.VerifyContext(admission, metadata, key, binding)
+	} else {
+		verified, err = c.Verifier.Verify(metadata, key, binding, now())
+	}
 	if err != nil {
 		reject(w, err)
 		return

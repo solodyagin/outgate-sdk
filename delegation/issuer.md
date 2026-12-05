@@ -50,7 +50,10 @@ unknown triggers; concurrent triggers не ставятся в очередь и
 nonce и не повторяет business request. Token metadata не меняет configured source.
 Полные claim/time/revocation/route checks по-прежнему обязательны; дешёвый unknown
 prefilter сам не подтверждает identity. Existing APIs с *Verifier используют local
-path; чтобы включить on-demand path там, потребуется явный context-aware adapter.
+path. Для signed incoming delivery явный adapter — `delivery.Config.Issuer` и
+`delivery.Verifier.VerifyContext`: HMAC/expected binding предшествуют issuer I/O,
+после него вся доставка повторно проверяется локально. Recipient handler использует
+свой bounded admission context; обычный `Verify` остаётся без I/O.
 
 ## Lifetime и shutdown
 

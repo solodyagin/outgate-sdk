@@ -6,6 +6,24 @@
 
 `Verify(request, key, expectedBinding, now)` сначала выполняет bounded profile/HMAC/time verification, затем проверяет ожидаемые caller, target и deployment grant ID. `Key` должен быть заранее выбран по доверенному leg/caller configuration после transport identity/grant checks. Expected binding берётся из аутентифицированного состояния, а не из самих HTTP headers.
 
+`Config.Issuer` вместо `Config.JWT` явно подключает managed `delegation.Issuer`;
+одновременное задание обоих запрещено. `Verify` сохраняет local-only поведение.
+`VerifyContext(ctx, request, key, expectedBinding)` использует текущее wall time
+и после HMAC/expected binding проверяет JWT через issuer: unknown kid при usable
+initial snapshot может вызвать bounded HTTPS refresh с общим source gate≥30s.
+Initial/expired cache не восстанавливается запросом; malformed/foreign/known-kid
+failures не запускают fetch. После issuer check вся доставка проверяется повторно
+локально с текущим временем, включая HMAC/JWT expiry и header/claim equality.
+Nil/canceled/expired context отклоняется; наружу возвращается только ErrDelivery.
+Обновление не резервирует nonce и не повторяет business request.
+
+`NewHandler` при `Config.Issuer` использует этот путь с admission context≤5s,
+ограниченным также parent context и peer certificate expiry. Prepare остаётся до
+verification, Authorize/replay/dispatch — после неё. При `Config.JWT` сохраняется
+локальная проверка. Composition владеет Refresh/Run/Shutdown и join-ит handlers
+перед освобождением issuer; verifier не запускает workers и не владеет source.
+Issuer health не заменяет current grant/policy/credential/user revocation checks.
+
 Для outgategateway дополнительно обязательны точные зарегистрированные instance/version/normalized mount prefix. Проверяется segment match исходного публичного path с prefix; root `/` допустим. Проверка выполняется до strip, без изменения path/query или повторной JSON canonicalization подписанных значений. Outgatecall не принимает gateway tuple в expected binding. Route permissions/revision/canary/active instance state проверяет вызывающий runtime отдельно.
 
 У user delivery issuer JWT проверяется независимо: actual caller/target, claims и время. Raw user ID и attributes должны точно совпасть с mapped claims; roles сравниваются как декодированный массив с сохранением порядка. JSON Unicode escapes не меняют семантику роли, но их подписанные bytes сохраняются. Отсутствующий/лишний mapped attribute и claim без header mapping отклоняются. Поля/manifest/размеры сначала проверяет `httpsig`, поэтому частичная подпись или неполный user context не могут превратиться в background mode. Новая user delivery после фактического JWT exp запрещена, даже если криптографический verifier допускает clock skew.

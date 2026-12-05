@@ -1,9 +1,11 @@
 // Package delivery composes production HTTP signature and issuer JWT checks on
-// original public metadata. It performs no transport authorization, replay I/O,
+// original public metadata. VerifyContext may explicitly refresh managed issuer
+// keys. It performs no transport authorization, replay I/O,
 // context installation, dispatch, path rewriting or body reads.
 package delivery
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -17,11 +19,15 @@ import (
 var ErrDelivery = errors.New("outgate: invalid signed delivery")
 
 // Config fixes the production signing leg and logical attribute mapping.
-// JWT may be nil for a background-only verifier; user deliveries then fail closed.
+// JWT and Issuer are mutually exclusive. Both may be nil for background-only
+// verification; user deliveries then fail closed.
 type Config struct {
 	Leg              string
 	AttributeHeaders map[string]string
 	JWT              *delegation.Verifier
+	// Issuer explicitly enables bounded unknown-kid refresh in VerifyContext.
+	// Verify still uses its borrowed local-only verifier. The caller owns lifecycle.
+	Issuer *delegation.Issuer
 }
 
 type Verifier struct {
@@ -29,6 +35,7 @@ type Verifier struct {
 	profile    *httpsig.Profile
 	attributes map[string]string
 	jwt        *delegation.Verifier
+	issuer     *delegation.Issuer
 }
 
 // Key must be selected from trusted leg/caller configuration AFTER transport
@@ -76,7 +83,7 @@ func (v Verified) User() (delegation.User, bool) {
 // New copies attribute configuration and starts no I/O or workers. JWT is shared
 // intentionally so its thread-safe ReplaceKeys affects subsequent verification.
 func New(config Config) (*Verifier, error) {
-	if len(config.AttributeHeaders) > 16 {
+	if len(config.AttributeHeaders) > 16 || config.JWT != nil && config.Issuer != nil {
 		return nil, ErrDelivery
 	}
 	attributes := make(map[string]string, len(config.AttributeHeaders))
@@ -93,13 +100,53 @@ func New(config Config) (*Verifier, error) {
 	if err != nil {
 		return nil, ErrDelivery
 	}
-	return &Verifier{leg: config.Leg, profile: profile, attributes: attributes, jwt: config.JWT}, nil
+	jwt := config.JWT
+	if config.Issuer != nil {
+		jwt = config.Issuer.Verifier()
+		if jwt == nil {
+			return nil, ErrDelivery
+		}
+	}
+	return &Verifier{leg: config.Leg, profile: profile, attributes: attributes, jwt: jwt, issuer: config.Issuer}, nil
 }
 
 // Verify preserves exact signed bytes and uses semantic equality only for the
 // separately authenticated JWT claims. The caller must keep request/key slices
 // immutable during this call and supply the original URI/authority before strip.
 func (v *Verifier) Verify(request httpsig.Request, key Key, expected Binding, now time.Time) (Verified, error) {
+	return v.verify(request, key, expected, now, nil)
+}
+
+// VerifyContext uses current wall time and opts into the configured Issuer's
+// shared unknown-kid refresh only AFTER HMAC and expected binding checks. It
+// rechecks the full delivery locally after issuer verification, so I/O cannot
+// extend HMAC/JWT validity. No replay reservation or business dispatch occurs.
+// A nil, canceled or expired context fails closed, including delayed timers.
+func (v *Verifier) VerifyContext(ctx context.Context, request httpsig.Request, key Key, expected Binding) (Verified, error) {
+	if deliveryContextError(ctx) != nil {
+		return Verified{}, ErrDelivery
+	}
+	verified, err := v.verify(request, key, expected, time.Now(), ctx)
+	if err == nil && v.issuer != nil {
+		verified, err = v.Verify(request, key, expected, time.Now())
+	}
+	if err != nil || deliveryContextError(ctx) != nil {
+		return Verified{}, ErrDelivery
+	}
+	return verified, nil
+}
+
+func deliveryContextError(ctx context.Context) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrDelivery
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return ErrDelivery
+	}
+	return nil
+}
+
+func (v *Verifier) verify(request httpsig.Request, key Key, expected Binding, now time.Time, ctx context.Context) (Verified, error) {
 	bad := func() (Verified, error) { return Verified{}, ErrDelivery }
 	if v == nil || expected.Caller == "" || expected.Target == "" || expected.GrantID == "" {
 		return bad()
@@ -141,7 +188,12 @@ func (v *Verifier) Verify(request httpsig.Request, key Key, expected Binding, no
 	if v.jwt == nil {
 		return bad()
 	}
-	assertion, err := v.jwt.Verify(fields["x-outgate-user-assertion"], info.Caller, info.Target, now)
+	var assertion delegation.Verified
+	if ctx != nil && v.issuer != nil {
+		assertion, err = v.issuer.Verify(ctx, fields["x-outgate-user-assertion"], info.Caller, info.Target)
+	} else {
+		assertion, err = v.jwt.Verify(fields["x-outgate-user-assertion"], info.Caller, info.Target, now)
+	}
 	if err != nil || !now.Before(assertion.Identity().ExpiresAt) {
 		return bad()
 	}
