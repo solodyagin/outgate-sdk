@@ -310,6 +310,9 @@ func TestServiceHTTPQuotaCancellationIdleAndShutdown(t *testing.T) {
 				close(entered)
 				<-r.Context().Done()
 				close(serverCanceled)
+				// This fixture represents an aborted open stream. Returning
+				// normally races client cancellation with a valid terminal EOF.
+				panic(http.ErrAbortHandler)
 			}))
 			options := ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(), MaxConcurrent: 1}
 			if mode == "idle" {
