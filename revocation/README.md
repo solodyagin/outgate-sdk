@@ -141,8 +141,10 @@ service-mTLS command client без store, автоматического retry �
 receipt binding, uncertain commit handling, ≤2s deadline и actual I/O ownership.
 Он не заменяет Synchronizer и не предоставляет issuer scope/retirement authority.
 
-Credential wire profile теперь задан отдельно в gateway docs/credential-revocations.md,
-локальной docs/credential-revocations.schema.json и protocol/v1 codec. Существующие
-SQLite/Synchronizer этого пакета остаются **user-only** и не принимают credential
-response. Credential durable source/store, filtered endpoint и sync≤2s/runtime
-close≤5s integration этим codec не реализованы.
+Credential wire profile задан отдельно в gateway docs/credential-revocations.md,
+локальной docs/credential-revocations.schema.json и protocol/v1 codec. User
+SQLite/Synchronizer не принимают credential response. Отдельный
+[CredentialSQLite](credential-sqlite.md) хранит permanent credential tombstones с
+freshness≤5s, immutable trusted owner filter и Full recovery. Credential HTTPS
+synchronizer, per-call/renewal/registration wiring и actual5s native termination
+остаются отдельной работой. Gateway source/GET реализованы в другом repository.

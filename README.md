@@ -145,5 +145,7 @@ handling with no automatic POST retry. Recipient fetching remains a separate
 Credential revocation v1: `protocol/v1.DecodeCredentialRevocationsResponse` /
 `EncodeCredentialRevocationsResponse` проверяют independent scope=credential,
 permanent service/SPKI/serial/grant/HMAC targets и freshness≤5s. Это codec,
-не production source/store/synchronizer; consumer pins и runtime wiring обновляются
-отдельно. Нормативный контракт — [credential revocations](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).
+не authentication или runtime wiring. Отдельный
+[CredentialSQLite](revocation/credential-sqlite.md) хранит permanent tombstones и
+выдаёт ограниченную revocation-check lease; HTTPS synchronizer и consumer/runtime
+wiring остаются следующей работой. Нормативный контракт — [credential revocations](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).

@@ -1,5 +1,6 @@
-// Package revocation stores trusted recipient user-revocation snapshots.
-// SQLite accepts trusted snapshots; Synchronizer supplies explicit service-mTLS fetching.
+// Package revocation stores trusted recipient revocation snapshots.
+// SQLite and Synchronizer implement the user profile. CredentialSQLite stores
+// independent permanent credential tombstones; it supplies no network fetching.
 package revocation
 
 import (
