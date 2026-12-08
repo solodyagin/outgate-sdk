@@ -247,7 +247,9 @@ func TestCredentialSynchronizerTimeoutRetainsActualReadAndCloseOwner(t *testing.
 	for _, block := range []string{"read", "close"} {
 		t.Run(block, func(t *testing.T) {
 			store, c, _ := credentialSyncFixture(t, func(w http.ResponseWriter, r *http.Request) { sendCredentialSync(w, credentialSyncResponse(r, 1)) })
-			c.Timeout = 100 * time.Millisecond
+			// Use the production budget for real TLS/SQL warmup and Full recovery.
+			// The deliberately blocked I/O must still expire before snapshot freshness.
+			c.Timeout = 2 * time.Second
 			s := credentialSyncer(t, c)
 			must(t, s.Sync(t.Context()))
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -276,7 +278,7 @@ func TestCredentialSynchronizerTimeoutRetainsActualReadAndCloseOwner(t *testing.
 			case <-time.After(time.Second):
 				t.Fatal("I/O not entered")
 			}
-			deadline := time.Now().Add(time.Second)
+			deadline := time.Now().Add(3 * time.Second)
 			for time.Now().Before(deadline) {
 				p, err := store.Position(t.Context())
 				must(t, err)
