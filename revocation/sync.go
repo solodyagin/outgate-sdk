@@ -46,7 +46,8 @@ type SyncConfig struct {
 // Shutdown must finish before closing the store; cancellation never releases a
 // still-running HTTP Read/Close, transaction or Run owner.
 type Synchronizer struct {
-	store                            *SQLite
+	store                            synchronizerStore
+	scope                            string
 	endpoint                         url.URL
 	client                           *http.Client
 	transport                        *http.Transport
@@ -61,16 +62,24 @@ type Synchronizer struct {
 }
 
 func NewSynchronizer(ctx context.Context, c SyncConfig) (*Synchronizer, error) {
-	if ctx == nil || c.Store == nil || c.ServerRoots == nil || len(c.ServerRoots.Subjects()) == 0 {
+	if c.Store == nil {
+		return nil, ErrConfig
+	}
+	return newSynchronizer(ctx, c, c.Store)
+}
+
+func newSynchronizer(ctx context.Context, c SyncConfig, store synchronizerStore) (*Synchronizer, error) {
+	service, scope, maxInterval := store.syncProfile()
+	if ctx == nil || c.ServerRoots == nil || len(c.ServerRoots.Subjects()) == 0 {
 		return nil, ErrConfig
 	}
 	if c.Interval == 0 {
-		c.Interval = 15 * time.Second
+		c.Interval = maxInterval
 	}
 	if c.Timeout == 0 {
 		c.Timeout = 2 * time.Second
 	}
-	if c.Interval <= 0 || c.Interval > 15*time.Second || c.Timeout <= 0 || c.Timeout > 2*time.Second || c.Timeout > c.Interval {
+	if c.Interval <= 0 || c.Interval > maxInterval || c.Timeout <= 0 || c.Timeout > 2*time.Second || c.Timeout > c.Interval {
 		return nil, ErrConfig
 	}
 	if ctx.Err() != nil {
@@ -89,14 +98,14 @@ func NewSynchronizer(ctx context.Context, c SyncConfig) (*Synchronizer, error) {
 			return nil, ErrConfig
 		}
 	}
-	if !syncID(c.Store.config.ServiceID, 64) || len(c.TrustDomain) == 0 || len(c.TrustDomain) > 253 || strings.ContainsAny(c.TrustDomain, ":/\\?#@%[] \t\r\n") {
+	if !syncID(service, 64) || len(c.TrustDomain) == 0 || len(c.TrustDomain) > 253 || strings.ContainsAny(c.TrustDomain, ":/\\?#@%[] \t\r\n") {
 		return nil, ErrConfig
 	}
 	grant, err := base64.RawURLEncoding.Strict().DecodeString(c.GrantID)
 	if err != nil || len(c.GrantID) < 22 || len(c.GrantID) > 128 || len(grant) < 16 || base64.RawURLEncoding.EncodeToString(grant) != c.GrantID {
 		return nil, ErrConfig
 	}
-	certificate, err := syncCertificate(c.Certificate, c.TrustDomain, c.Store.config.ServiceID)
+	certificate, err := syncCertificate(c.Certificate, c.TrustDomain, service)
 	if err != nil {
 		return nil, err
 	}
@@ -111,27 +120,27 @@ func NewSynchronizer(ctx context.Context, c SyncConfig) (*Synchronizer, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, RootCAs: c.ServerRoots.Clone(), Certificates: []tls.Certificate{certificate}, NextProtos: []string{"http/1.1"}}
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: c.Timeout}).DialContext, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: c.Timeout, ResponseHeaderTimeout: c.Timeout, MaxResponseHeaderBytes: 32768, DisableCompression: true, DisableKeepAlives: true, MaxConnsPerHost: 1, MaxIdleConns: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}
 	ownCtx, cancel := context.WithCancel(context.Background())
-	s := &Synchronizer{store: c.Store, endpoint: *endpoint, grant: c.GrantID, expires: expiry, notBefore: certificate.Leaf.NotBefore, interval: c.Interval, timeout: c.Timeout, transport: transport, ctx: ownCtx, cancel: cancel, changed: make(chan struct{})}
+	s := &Synchronizer{store: store, scope: scope, endpoint: *endpoint, grant: c.GrantID, expires: expiry, notBefore: certificate.Leaf.NotBefore, interval: c.Interval, timeout: c.Timeout, transport: transport, ctx: ownCtx, cancel: cancel, changed: make(chan struct{})}
 	s.client = &http.Client{Transport: transport, Timeout: c.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if err := c.Store.lock(ctx); err != nil {
+	if err := store.lock(ctx); err != nil {
 		cancel()
 		return nil, err
 	}
-	defer c.Store.unlock()
+	defer store.unlock()
 	if ctx.Err() != nil {
 		cancel()
 		return nil, ctx.Err()
 	}
-	if !c.Store.filesOK() {
+	if !store.filesOK() {
 		cancel()
 		return nil, ErrUnavailable
 	}
-	if c.Store.syncOwner != nil {
+	if store.syncOwnerGet() != nil {
 		cancel()
 		return nil, ErrInUse
 	}
-	c.Store.syncOwner = s
-	c.Store.invalidate()
+	store.syncOwnerSet(s)
+	store.invalidate()
 	return s, nil
 }
 
@@ -312,12 +321,13 @@ func (s *Synchronizer) attempt(parent context.Context) (err error) {
 	if s.ctx.Err() != nil || ctx.Err() != nil || now.Before(s.notBefore) || !now.Before(s.expires) {
 		return ErrUnavailable
 	}
+	generation := s.store.syncGeneration()
 	position, err := s.store.Position(ctx)
 	if err != nil {
 		return ErrUnavailable
 	}
 	endpoint := s.endpoint
-	query := url.Values{"scope": {"user"}}
+	query := url.Values{"scope": {s.scope}}
 	if !position.FullRequired {
 		query.Set("cursor", strconv.FormatUint(position.Cursor, 10))
 		query.Set("epoch", hex.EncodeToString(position.Epoch[:]))
@@ -342,24 +352,13 @@ func (s *Synchronizer) attempt(parent context.Context) (err error) {
 	if err != nil {
 		return ErrUnavailable
 	}
-	decoded, err := v1.DecodeUserRevocationsResponse(data)
-	if err != nil || decoded.ServiceID != s.store.config.ServiceID || decoded.Scope != "user" || decoded.Epoch != hex.EncodeToString(position.Epoch[:]) || decoded.Gap || decoded.Full != position.FullRequired || !decoded.Full && uint64(decoded.BaseCursor) != position.Cursor {
-		return ErrUnavailable
-	}
-	u := Update{Epoch: position.Epoch, Full: decoded.Full, BaseCursor: uint64(decoded.BaseCursor), Cursor: uint64(decoded.Cursor), ObservedAt: time.Unix(int64(decoded.ObservedAt), 0).UTC(), ValidUntil: time.Unix(int64(decoded.ValidUntil), 0).UTC()}
-	now = time.Now()
-	if ctx.Err() != nil || s.ctx.Err() != nil || !now.Before(s.expires) || u.ObservedAt.After(now) || !now.Before(u.ValidUntil) {
-		return ErrUnavailable
-	}
-	for _, e := range decoded.Entries {
-		u.Entries = append(u.Entries, Entry{Kind: e.Kind, Issuer: e.Issuer, Value: e.Value, ExpiresAt: time.Unix(int64(e.ExpiresAt), 0).UTC()})
-	}
-	// The store independently checks monotonic cursor/watermark, local clock,
-	// completeness recovery state and quota, then atomically commits WAL/FULL.
-	if err := s.store.apply(ctx, u, s); err != nil {
-		return ErrUnavailable
-	}
 	if ctx.Err() != nil || s.ctx.Err() != nil || !time.Now().Before(s.expires) {
+		return ErrUnavailable
+	}
+	if err := s.store.syncApply(ctx, data, position, s, generation); err != nil {
+		return ErrUnavailable
+	}
+	if ctx.Err() != nil || s.ctx.Err() != nil || !time.Now().Before(s.expires) || s.store.syncGeneration() != generation {
 		return ErrUnavailable
 	}
 	return nil
@@ -429,8 +428,8 @@ func (s *Synchronizer) Shutdown(ctx context.Context) error {
 		return err
 	}
 	defer s.store.unlock()
-	if s.store.syncOwner == s {
-		s.store.syncOwner = nil
+	if s.store.syncOwnerGet() == s {
+		s.store.syncOwnerSet(nil)
 	}
 	s.mu.Lock()
 	s.closed = true

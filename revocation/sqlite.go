@@ -1,6 +1,7 @@
 // Package revocation stores trusted recipient revocation snapshots.
 // SQLite and Synchronizer implement the user profile. CredentialSQLite stores
-// independent permanent credential tombstones; it supplies no network fetching.
+// independent permanent credential tombstones; CredentialSynchronizer supplies
+// their separately configured service-mTLS fetching.
 package revocation
 
 import (
@@ -270,11 +271,16 @@ func (s *SQLite) metadata(ctx context.Context, r reader) (uint64, int64, error) 
 
 // Apply commits entries and cursor atomically with WAL/FULL. Any failed update
 // closes freshness and requires Full recovery; known revocations remain durable.
-func (s *SQLite) Apply(ctx context.Context, u Update) error { return s.apply(ctx, u, nil) }
+func (s *SQLite) Apply(ctx context.Context, u Update) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	return s.apply(ctx, u, nil, s.invalidations.Load())
+}
 
 func (s *SQLite) invalidate() { s.invalidations.Add(1) }
 
-func (s *SQLite) apply(ctx context.Context, u Update, owner *Synchronizer) error {
+func (s *SQLite) apply(ctx context.Context, u Update, owner *Synchronizer, generation uint64) error {
 	if err := s.lock(ctx); err != nil {
 		return err
 	}
@@ -282,7 +288,9 @@ func (s *SQLite) apply(ctx context.Context, u Update, owner *Synchronizer) error
 	if s.syncOwner != nil && s.syncOwner != owner {
 		return ErrInUse
 	}
-	generation := s.invalidations.Load()
+	if generation != s.invalidations.Load() {
+		return ErrUnavailable
+	}
 	priorFull := s.needsFull || s.validatedGeneration != generation || !s.clock().Before(s.until)
 	s.needsFull = true
 	s.until = time.Time{}

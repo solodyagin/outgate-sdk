@@ -3,8 +3,9 @@
 `CredentialSQLite` — отдельное локальное хранилище permanent credential tombstones
 по [нормативному профилю](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).
 Существующие `SQLite`, `CheckUser` и `Synchronizer` остаются user-only. Их файлы
-и typed updates нельзя использовать как credential authority. Новый store не
-запускает fetch, polling, rotation или native runtime cancellation.
+и typed updates нельзя использовать как credential authority. Новый store сам не
+запускает fetch/polling; [CredentialSynchronizer](credential-sync.md) включается
+отдельно. Rotation и native runtime cancellation остаются у composition.
 
 ## Provisioning и ownership
 
@@ -27,7 +28,8 @@ Dedicated protected local directory и OS ACL остаются обязанно�
 Exclusive-create `.owner` запрещает второй process owner; файл сохраняется после
 crash. Store не крадёт owner по PID/TTL. Перед explicit stale-owner recovery
 остановите прежний процесс и подтвердите independent recovery evidence. Clean
-Close ждёт операции и удаляет только свой owner file. Перед Close остановите и
+Close ждёт операции и удаляет только свой owner file. Пока CredentialSynchronizer владеет store, внешний Apply/Close запрещён
+(ErrInUse); сначала завершите его Shutdown. Перед Close остановите и
 join-ите производителей/проверки. DB/WAL/owner file identities фиксируются при Open,
 включая lazy Windows file IDs, и проверяются до/после положительных операций.
 File loss/replacement permanently ломает текущий instance; Open не repair-ит DB.
@@ -85,7 +87,8 @@ Tests покрывают все5kinds, service-wide matching, owner isolation/co
 Full/Delta/heartbeat/uint64 boundaries, permanent merge/restart/actual abrupt
 subprocess commit, atomic write rollback/capacity, failed-input recovery, DB/WAL/
 owner replacement, malformed scalar bounds, durability/clock/expiry, concurrent
-merge и invalidation in-flight. Это storage acceptance: credential HTTPS
-Synchronizer с sync≤2s, authenticated gateway integration, producer ownership,
-per-call/renewal/registration wiring и actual5s native stream termination ещё
-не реализованы. Production CLI, OS ACL/load/power-loss acceptance не заявляются.
+merge и invalidation in-flight. Отдельный [HTTPS synchronizer](credential-sync.md) реализует sync≤2s, strict
+credential fetch и actual producer ownership; Check/Position также ограничены
+исходным source certificate/grant expiry. Authenticated gateway integration
+проверяется в gateway repository. Per-call/renewal/registration wiring и
+actual5s native stream termination остаются следующей работой. Production CLI, OS ACL/load/power-loss acceptance не заявляются.

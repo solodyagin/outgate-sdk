@@ -558,3 +558,32 @@ func TestSynchronizerRejectsServerHostnameMismatch(t *testing.T) {
 		t.Fatal("wrong server hostname accepted", err)
 	}
 }
+
+func TestSynchronizerInvalidationDuringFetchCannotRecoverFull(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	var once sync.Once
+	store, c, _ := syncFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(entered); <-release })
+		sendSync(w, syncResponse(r, 1))
+	})
+	s := syncer(t, c)
+	done := make(chan error, 1)
+	go func() { done <- s.Sync(t.Context()) }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("fetch not entered")
+	}
+	store.invalidate()
+	release <- struct{}{}
+	if err := <-done; !errors.Is(err, ErrUnavailable) {
+		t.Fatal("late Full removed later failure", err)
+	}
+	p, err := store.Position(t.Context())
+	must(t, err)
+	if p.Cursor != 0 || !p.FullRequired {
+		t.Fatal("invalidated Full committed")
+	}
+	must(t, s.Sync(t.Context()))
+}

@@ -56,6 +56,7 @@ type CredentialSQLite struct {
 	clock                     func() time.Time
 	invalidations             atomic.Uint64
 	validatedGeneration       uint64
+	syncOwner                 *Synchronizer
 }
 
 const credentialSchema = `
@@ -316,13 +317,15 @@ func (s *CredentialSQLite) validUpdate(u CredentialUpdate, now time.Time) bool {
 // Apply atomically merges permanent tombstones and cursor. Any actual failed
 // attempt invalidates freshness, including cancellation while waiting for the
 // gate. Bounded operations retain ownership until SQL cleanup really finishes.
-func (s *CredentialSQLite) Apply(parent context.Context, u CredentialUpdate) (err error) {
+func (s *CredentialSQLite) Apply(parent context.Context, u CredentialUpdate) error {
 	if s == nil {
 		return ErrUnavailable
 	}
-	generation := s.invalidations.Load()
+	return s.apply(parent, u, nil, s.invalidations.Load())
+}
+func (s *CredentialSQLite) apply(parent context.Context, u CredentialUpdate, owner *Synchronizer, generation uint64) (err error) {
 	defer func() {
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrInUse) {
 			s.Invalidate()
 		}
 	}()
@@ -339,6 +342,12 @@ func (s *CredentialSQLite) Apply(parent context.Context, u CredentialUpdate) (er
 		return err
 	}
 	defer s.unlock()
+	if s.syncOwner != nil && s.syncOwner != owner {
+		return ErrInUse
+	}
+	if generation != s.invalidations.Load() {
+		return ErrUnavailable
+	}
 	var acquired time.Time
 	// SQL rollback/connection cleanup run before this fence and before gate release.
 	defer func() {
@@ -434,7 +443,7 @@ func (s *CredentialSQLite) CheckCredential(parent context.Context, target Creden
 			err = ErrUnavailable
 		}
 	}()
-	if !s.filesOK() || s.needsFull || s.validatedGeneration != generation || !s.clock().Before(s.until) {
+	if !s.filesOK() || s.needsFull || s.validatedGeneration != generation || !s.clock().Before(s.authorityUntil()) {
 		return time.Time{}, ErrUnavailable
 	}
 	if !s.validEntry(target) {
@@ -465,7 +474,7 @@ func (s *CredentialSQLite) CheckCredential(parent context.Context, target Creden
 	if !errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, ErrUnavailable
 	}
-	until = s.until
+	until = s.authorityUntil()
 	if deadline, ok := parent.Deadline(); ok && deadline.Before(until) {
 		until = deadline
 	}
@@ -513,8 +522,8 @@ func (s *CredentialSQLite) Position(parent context.Context) (position Position, 
 	if !s.filesOK() || ctx.Err() != nil {
 		return Position{}, ErrUnavailable
 	}
-	full := s.needsFull || s.validatedGeneration != s.invalidations.Load() || !s.clock().Before(s.until)
-	until := s.until
+	full := s.needsFull || s.validatedGeneration != s.invalidations.Load() || !s.clock().Before(s.authorityUntil())
+	until := s.authorityUntil()
 	if full {
 		until = time.Time{}
 	}
@@ -527,7 +536,6 @@ func (s *CredentialSQLite) Close() error {
 	if s == nil {
 		return nil
 	}
-	s.Invalidate()
 	if err := s.lock(context.Background()); err != nil {
 		return err
 	}
@@ -535,6 +543,10 @@ func (s *CredentialSQLite) Close() error {
 	if s.closed {
 		return nil
 	}
+	if s.syncOwner != nil {
+		return ErrInUse
+	}
+	s.Invalidate()
 	s.closed = true
 	if s.db.Close() != nil {
 		return ErrUnavailable
@@ -547,4 +559,14 @@ func (s *CredentialSQLite) Close() error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// Called under the store gate. Static source credentials bound the revocation
+// lease even when no further polling attempt is made.
+func (s *CredentialSQLite) authorityUntil() time.Time {
+	until := s.until
+	if s.syncOwner != nil && s.syncOwner.expires.Before(until) {
+		until = s.syncOwner.expires
+	}
+	return until
 }

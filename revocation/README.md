@@ -145,6 +145,6 @@ Credential wire profile задан отдельно в gateway docs/credential-r
 локальной docs/credential-revocations.schema.json и protocol/v1 codec. User
 SQLite/Synchronizer не принимают credential response. Отдельный
 [CredentialSQLite](credential-sqlite.md) хранит permanent credential tombstones с
-freshness≤5s, immutable trusted owner filter и Full recovery. Credential HTTPS
-synchronizer, per-call/renewal/registration wiring и actual5s native termination
-остаются отдельной работой. Gateway source/GET реализованы в другом repository.
+freshness≤5s, immutable trusted owner filter и Full recovery. [Credential HTTPS synchronizer](credential-sync.md) имеет отдельный producer
+owner, Interval≤2s и Timeout≤2s. Per-call/renewal/registration wiring и actual5s
+native termination остаются отдельной работой. Gateway source/GET реализованы в другом repository.

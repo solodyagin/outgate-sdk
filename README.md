@@ -147,5 +147,6 @@ Credential revocation v1: `protocol/v1.DecodeCredentialRevocationsResponse` /
 permanent service/SPKI/serial/grant/HMAC targets и freshness≤5s. Это codec,
 не authentication или runtime wiring. Отдельный
 [CredentialSQLite](revocation/credential-sqlite.md) хранит permanent tombstones и
-выдаёт ограниченную revocation-check lease; HTTPS synchronizer и consumer/runtime
-wiring остаются следующей работой. Нормативный контракт — [credential revocations](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).
+выдаёт ограниченную revocation-check lease. [CredentialSynchronizer](revocation/credential-sync.md)
+явно включает fixed-HTTPS mTLS polling≤2s с одним actual producer; runtime
+wiring остаётся следующей работой. Нормативный контракт — [credential revocations](https://github.com/solodyagin/outgate/blob/main/docs/credential-revocations.md).
