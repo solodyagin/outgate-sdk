@@ -92,3 +92,8 @@ credential fetch и actual producer ownership; Check/Position также огр�
 исходным source certificate/grant expiry. Authenticated gateway integration
 проверяется в gateway repository. Per-call/renewal/registration wiring и
 actual5s native stream termination остаются следующей работой. Production CLI, OS ACL/load/power-loss acceptance не заявляются.
+
+Для renewal probes используйте `CheckCredentialFreshness`: он возвращает original
+source bound, а context ограничивает только выполнение операции. Caller обязан
+пересечь freshness с original exchange/hard deadlines. `CheckCredential` сохраняет
+своё context-capped поведение. См. [incoming delivery adapter](../delivery/credential-authority.md).

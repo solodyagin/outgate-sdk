@@ -87,8 +87,10 @@ Binder возвращает `RenewalAuthority.FreshUntil`: он дополнит
 необязательно для прежних custom binders; если задано, обязано быть future≤5s.
 Для CheckUser доступен [revocation.SQLite](../revocation/README.md): durable
 issuer-scoped sid/jti/key snapshots и cursor с restart/gap/freshness gate.
-Trusted snapshot acquisition, credential revocations и HTTP endpoints остаются
-работой runtime; без реальных источников binder не является production enablement.
+[Incoming credential authority](credential-authority.md) явно подключает
+CredentialSQLite.CheckCredentialFreshness к admission/renewal, с trusted peer/
+signer/recipient role mapping из Lookup. Trusted evidence providers и production
+composition остаются работой runtime; binder сам их не создаёт.
 
 Admission и replay остаются ≤5s. Только после commit отдельный exchange context
 продлевает freshness, сохраняя исходные certificate/JWT/session/grant/parent

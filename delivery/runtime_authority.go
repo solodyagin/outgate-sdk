@@ -10,17 +10,19 @@ import (
 
 	"github.com/solodyagin/outgate-sdk/delegation"
 	"github.com/solodyagin/outgate-sdk/httpsig"
+	"github.com/solodyagin/outgate-sdk/revocation"
 )
 
 // AuthorityQuery contains verified original request coordinates, never key
 // secrets or JWT bytes. Lookup must resolve these exact coordinates using
 // trusted state, without selecting another registration or charging admission.
 type AuthorityQuery struct {
-	Binding        Binding
-	PeerSPKI       [32]byte
-	Method, RawURI string
-	Identity       delegation.Identity
-	HasUser        bool
+	Binding               Binding
+	PeerSPKI              [32]byte
+	PeerCertificateSerial string // verified transport leaf, populated for credential enforcement
+	Method, RawURI        string
+	Identity              delegation.Identity
+	HasUser               bool
 }
 
 // AuthorityState is a coherent current snapshot for AuthorityQuery. The runtime
@@ -29,6 +31,7 @@ type AuthorityQuery struct {
 // actual authority, not cache presence. Keys must remain immutable during Lookup
 // and validation; the binder retains only a fixed-size key fingerprint.
 type AuthorityState struct {
+	Credentials                                    CredentialAuthorityState // required when RuntimeAuthorityConfig.CheckCredential is enabled
 	Binding                                        Binding
 	PeerSPKI                                       [32]byte
 	Key                                            Key
@@ -40,6 +43,11 @@ type AuthorityState struct {
 
 type RuntimeAuthorityConfig struct {
 	Lookup func(context.Context, AuthorityQuery) (AuthorityState, error)
+	// CheckCredential explicitly enforces the fixed incoming credential target set
+	// before replay/dispatch and at renewal. Bind CredentialSQLite.CheckCredentialFreshness for renewal probes;
+	// it supplies no TLS/grant/policy/signature/key-health/replay authority itself.
+	// Nil retains the existing Lookup-owned credential-check contract.
+	CheckCredential func(context.Context, revocation.CredentialEntry) (time.Time, error)
 	// CheckUser checks the exact verified issuer/sid/jti and key revocation state.
 	// Required for user deliveries; nil allows background deliveries only.
 	CheckUser func(context.Context, delegation.Identity) (time.Time, error)
@@ -63,6 +71,13 @@ func BindRuntimeRenewal(config HandlerConfig, runtime RuntimeAuthorityConfig) (H
 			return RenewalAuthority{}, ErrDelivery
 		}
 		query := AuthorityQuery{Binding: verified.Binding(), PeerSPKI: sha256.Sum256(peer.VerifiedChains[0][0].RawSubjectPublicKeyInfo), Method: meta.Method, RawURI: meta.RawURI}
+		if runtime.CheckCredential != nil {
+			serial := peer.VerifiedChains[0][0].SerialNumber
+			if serial == nil || serial.Sign() <= 0 || serial.BitLen() > 1024 {
+				return RenewalAuthority{}, ErrUnavailable
+			}
+			query.PeerCertificateSerial = serial.Text(16)
+		}
 		fingerprint := sha256.Sum256(key.Secret)
 		keyID := key.ID
 		identity, user := verified.Identity()
@@ -75,6 +90,8 @@ func BindRuntimeRenewal(config HandlerConfig, runtime RuntimeAuthorityConfig) (H
 			}
 		}
 		var sessionID string
+		var credentials credentialIdentity
+		var credentialsBound bool
 		check := func(ctx context.Context) (time.Time, error) {
 			if err := ctx.Err(); err != nil {
 				return time.Time{}, err
@@ -104,6 +121,32 @@ func BindRuntimeRenewal(config HandlerConfig, runtime RuntimeAuthorityConfig) (H
 				}
 				until = minTime(until, bound)
 			}
+			if runtime.CheckCredential != nil {
+				current := state.Credentials
+				if current.RecipientCertificateExpiresAt.IsZero() || current.RecipientGrantExpiresAt.IsZero() || !now.Before(current.RecipientCertificateExpiresAt) || !now.Before(current.RecipientGrantExpiresAt) {
+					return time.Time{}, ErrUnavailable
+				}
+				targets, identity, err := credentialTargets(query, keyID, current)
+				if err != nil {
+					return time.Time{}, err
+				}
+				if credentialsBound && identity != credentials {
+					return time.Time{}, ErrForbidden
+				}
+				credentialHard := minTime(current.RecipientCertificateExpiresAt, current.RecipientGrantExpiresAt)
+				bound, err := checkCredentialTargets(ctx, runtime.CheckCredential, targets, minTime(hard, credentialHard))
+				if err != nil {
+					return time.Time{}, err
+				}
+				until = minTime(until, bound)
+				hard = minTime(hard, credentialHard)
+				if !credentialsBound {
+					credentials = identity
+					credentialsBound = true
+				}
+			} else if state.Credentials != (CredentialAuthorityState{}) {
+				return time.Time{}, ErrUnavailable
+			}
 			if user {
 				bound, err := runtime.CheckUser(ctx, identity)
 				if err != nil {
@@ -114,7 +157,7 @@ func BindRuntimeRenewal(config HandlerConfig, runtime RuntimeAuthorityConfig) (H
 				}
 				until = minTime(until, bound)
 			}
-			if ctx.Err() != nil || !time.Now().Before(until) {
+			if deliveryContextError(ctx) != nil || !time.Now().Before(until) {
 				return time.Time{}, ErrUnavailable
 			}
 			if sessionID == "" {

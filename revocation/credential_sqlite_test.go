@@ -480,3 +480,26 @@ func TestCredentialSQLiteConfigAndInputBounds(t *testing.T) {
 		t.Fatal("out-of-range timestamp accepted")
 	}
 }
+
+func TestCredentialSQLiteProbeContextDoesNotResetAuthoritativeFreshness(t *testing.T) {
+	s, c, now := credentialSetup(t)
+	must(t, s.Apply(t.Context(), credentialUpdate(c, *now, 1)))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	bound, err := s.CheckCredential(ctx, credentialTarget("service"))
+	must(t, err)
+	if bound.After(deadline) {
+		t.Fatal("ordinary credential lease escaped caller context")
+	}
+	fresh, err := s.CheckCredentialFreshness(ctx, credentialTarget("service"))
+	must(t, err)
+	if !fresh.Equal(now.Add(5*time.Second)) || !fresh.After(deadline) {
+		t.Fatal("probe deadline replaced authoritative freshness")
+	}
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err = s.CheckCredentialFreshness(canceled, credentialTarget("service")); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("canceled probe returned freshness")
+	}
+}

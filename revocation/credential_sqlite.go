@@ -423,7 +423,27 @@ func (s *CredentialSQLite) apply(parent context.Context, u CredentialUpdate, own
 // CheckCredential checks one already verified public target AND its owner-wide
 // service tombstone. Callers must check every relevant TLS/grant/HMAC target and
 // independently enforce authentication, policy and original hard deadlines.
-func (s *CredentialSQLite) CheckCredential(parent context.Context, target CredentialEntry) (until time.Time, err error) {
+func (s *CredentialSQLite) CheckCredential(parent context.Context, target CredentialEntry) (time.Time, error) {
+	return s.checkCredential(parent, target, true)
+}
+
+// CheckCredentialFreshness returns the original authoritative freshness bound for
+// renewal probes. Context bounds the operation, not the returned freshness: the
+// caller MUST combine it with the original exchange/credential hard deadlines.
+// This does not grant authorization or extend the source snapshot's lifetime.
+func (s *CredentialSQLite) CheckCredentialFreshness(parent context.Context, target CredentialEntry) (time.Time, error) {
+	return s.checkCredential(parent, target, false)
+}
+
+func credentialOperationLive(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Now().Before(deadline)
+}
+
+func (s *CredentialSQLite) checkCredential(parent context.Context, target CredentialEntry, bindContext bool) (until time.Time, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, ErrConfig) && !errors.Is(err, ErrCredentialRevoked) {
 			s.Invalidate()
@@ -438,7 +458,7 @@ func (s *CredentialSQLite) CheckCredential(parent context.Context, target Creden
 	generation := s.invalidations.Load()
 	var acquired time.Time
 	defer func() {
-		if err == nil && (!s.filesOK() || ctx.Err() != nil || s.invalidations.Load() != generation || !s.clock().Before(until) || s.clock().Before(acquired)) {
+		if err == nil && (!s.filesOK() || !credentialOperationLive(ctx) || s.invalidations.Load() != generation || !s.clock().Before(until) || s.clock().Before(acquired)) {
 			until = time.Time{}
 			err = ErrUnavailable
 		}
@@ -475,10 +495,10 @@ func (s *CredentialSQLite) CheckCredential(parent context.Context, target Creden
 		return time.Time{}, ErrUnavailable
 	}
 	until = s.authorityUntil()
-	if deadline, ok := parent.Deadline(); ok && deadline.Before(until) {
+	if deadline, ok := parent.Deadline(); bindContext && ok && deadline.Before(until) {
 		until = deadline
 	}
-	if !s.filesOK() || ctx.Err() != nil || !s.clock().Before(until) || s.clock().Before(acquired) {
+	if !s.filesOK() || !credentialOperationLive(ctx) || !s.clock().Before(until) || s.clock().Before(acquired) {
 		return time.Time{}, ErrUnavailable
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE credential_metadata SET clock_ns=max(clock_ns,?) WHERE id=1", s.clock().UnixNano()); err != nil {
@@ -488,7 +508,7 @@ func (s *CredentialSQLite) CheckCredential(parent context.Context, target Creden
 		s.broken = true
 		return time.Time{}, ErrUnavailable
 	}
-	if !s.filesOK() || ctx.Err() != nil || s.invalidations.Load() != generation || !s.clock().Before(until) || s.clock().Before(acquired) {
+	if !s.filesOK() || !credentialOperationLive(ctx) || s.invalidations.Load() != generation || !s.clock().Before(until) || s.clock().Before(acquired) {
 		return time.Time{}, ErrUnavailable
 	}
 	return until, nil
