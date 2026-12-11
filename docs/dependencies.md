@@ -1,13 +1,13 @@
 # Зависимости SDK
 
-`protocol/v1`, `wssstate`, `sessionstate` и `httpsig` используют только Go standard library. `transport/quiccontrol` использует `github.com/quic-go/quic-go v0.65.0`, закреплённую после reverse HTTP/3 spike gateway. HTTP/3 включён в интеграционные тесты carrier. Минимальная версия Go пока не исследована; текущая проверяемая версия — 1.27.4.
+`protocol/v1`, `wssstate`, `sessionstate` и `httpsig` используют только Go standard library. `transport/quiccontrol` использует `github.com/quic-go/quic-go v0.65.0`, закреплённую после reverse HTTP/3 spike gateway. HTTP/3 включён в интеграционные тесты carrier. Минимальная версия Go пока не исследована; текущая проверяемая версия — 1.27.5.
 
 | Модуль | Версия | Лицензия |
 | --- | --- | --- |
 | github.com/quic-go/quic-go | v0.65.0 | MIT |
 | github.com/quic-go/qpack | v0.6.0 | MIT |
-| golang.org/x/crypto | v0.59.0 | BSD-3-Clause |
-| golang.org/x/net | v0.63.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |
 | golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | modernc.org/sqlite | v1.62.0 | BSD-3-Clause, вложенные уведомления в `third-party/` |
@@ -34,3 +34,10 @@ GOWORK=off go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -test ./...
 ```
 
 На Windows используются те же commands без POSIX assignments: задайте `$env:GOWORK = 'off'`. SBOM verifier сверяет native compiled test modules с pinned inventory и checksums; при обновлении зависимостей inventory и лицензии пересматриваются явно. Cross-compile не заменяет native platform acceptance.
+
+Обновление безопасности от 2026-12-11: Go 1.27.5 и x/net v0.64.0 заменяют
+уязвимые Go 1.27.4 и x/net v0.63.0. Исправленные версии подтверждены
+[Go vulnerability DB (GO-2026-7052)](https://vuln.go.dev/ID/GO-2026-7052.json).
+Стандартная библиотека обновлена вместе с компилятором, SBOM и уведомлением
+о лицензии. Требования x/net также повышают x/crypto до v0.60.0; прочие версии
+сохранены. Wire- и SQL-контракты этим обновлением не меняются.
