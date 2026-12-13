@@ -100,9 +100,12 @@ func TestOutgoingCredentialStream(t *testing.T) {
 				}
 				verifyHTTPCall(t, e, r)
 				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, ": open\n\n")
 				w.(http.Flusher).Flush()
 				<-r.Context().Done()
 				close(ended)
+				// A normal handler return would race cancellation with a final HTTP chunk.
+				panic(http.ErrAbortHandler)
 			}))
 			c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(), MaxConcurrent: 1, CheckCredential: check, GatewayCredential: &GatewayCredentialBinding{Origin: server.URL, Owner: "gateway-owner"}})
 			h, err := c.ServiceHTTPClient(server.URL)
@@ -110,6 +113,15 @@ func TestOutgoingCredentialStream(t *testing.T) {
 			resp, err := h.Do(httpRequest(t, "GET", server.URL+"/", nil))
 			must(t, err)
 			defer resp.Body.Close()
+			// Establish an active reader before the renewal that will cancel the call.
+			prefix := make([]byte, len(": open\n\n"))
+			_, err = io.ReadFull(resp.Body, prefix)
+			must(t, err)
+			if string(prefix) != ": open\n\n" {
+				t.Fatal("missing SSE prelude")
+			}
+			readDone := make(chan error, 1)
+			go func() { _, readErr := io.Copy(io.Discard, resp.Body); readDone <- readErr }()
 			await(t, entered)
 			start := time.Now()
 			switch mode {
@@ -127,11 +139,18 @@ func TestOutgoingCredentialStream(t *testing.T) {
 				store.Invalidate()
 			}
 			await(t, ended)
+			if await(t, readDone) == nil {
+				t.Fatal("unexpected clean EOF")
+			}
 			if time.Since(start) > 5*time.Second || dispatch.Load() != 1 {
 				t.Fatal("late cancellation or retry")
 			}
-			if _, err = io.Copy(io.Discard, resp.Body); err == nil {
-				t.Fatal("unexpected clean EOF")
+			if mode != "unavailable" {
+				position, err := store.Position(t.Context())
+				must(t, err)
+				if position.FullRequired {
+					t.Fatal("stream cancellation invalidated the shared snapshot")
+				}
 			}
 			if mode == "blocked" || mode == "gateway-blocked" {
 				_, err = h.Do(httpRequest(t, "GET", server.URL+"/", nil))
