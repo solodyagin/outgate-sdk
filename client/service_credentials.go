@@ -56,20 +56,12 @@ func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, targ
 // checker to a released reservation, even if the transport attempts a redial.
 func (call *serviceHTTPCall) verifyGateway(state tls.ConnectionState, owner string, hard time.Time) error {
 	denied := &Error{Code: SecurityFailure}
-	if call.local.controller == nil || len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
+	if call.local.controller == nil {
 		return denied
 	}
-	chain := state.VerifiedChains[0]
-	targets, err := certificateTargets(owner, chain[0])
+	targets, expiry, err := gatewayTargets(state, owner)
 	if err != nil {
 		return err
-	}
-	expiry := chain[0].NotAfter
-	for _, cert := range chain[1:] {
-		if cert == nil || cert.NotAfter.IsZero() {
-			return denied
-		}
-		expiry = earlierDeadline(expiry, cert.NotAfter)
 	}
 	call.peerMu.Lock()
 	if call.ctx.Err() != nil || call.peerBound != nil {
@@ -94,26 +86,9 @@ func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.
 		return denied
 	}
 	hard = earlierDeadline(hard, expiry)
-	for _, entry := range targets {
-		if entry.Validate() != nil {
-			return denied
-		}
-	}
-	check := call.owner.config.CheckCredential
-	probe := func(ctx context.Context) (time.Time, error) {
-		until := earlierDeadline(hard, time.Now().Add(5*time.Second))
-		for _, entry := range targets {
-			if ctx.Err() != nil || !time.Now().Before(until) {
-				return time.Time{}, denied
-			}
-			bound, err := check(ctx, entry)
-			now := time.Now()
-			if err != nil || !now.Before(bound) || bound.After(now.Add(5*time.Second)) {
-				return time.Time{}, denied
-			}
-			until = earlierDeadline(until, bound)
-		}
-		return until, nil
+	probe, err := credentialProbe(call.owner.config.CheckCredential, targets, hard)
+	if err != nil {
+		return err
 	}
 	deadline := earlierDeadline(hard, time.Now().Add(2*time.Second))
 	ctx, cancel := context.WithDeadline(call.ctx, deadline)
@@ -123,7 +98,6 @@ func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.
 	done := make(chan struct{})
 	guard.done = done
 	var initial time.Time
-	var err error
 	go func() {
 		defer close(done)
 		initial, err = probe(ctx)
@@ -139,4 +113,54 @@ func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.
 	guard.controller = lease.Start(call.ctx, time.Second, 2*time.Second, denied, initial, hard, func(error) { call.cancel() }, probe)
 	guard.done = guard.controller.Done()
 	return nil
+}
+
+func credentialProbe(check func(context.Context, revocation.CredentialEntry) (time.Time, error), targets []revocation.CredentialEntry, hard time.Time) (func(context.Context) (time.Time, error), error) {
+	denied := &Error{Code: SecurityFailure}
+	for _, entry := range targets {
+		if entry.Validate() != nil {
+			return nil, denied
+		}
+	}
+	probe := func(ctx context.Context) (until time.Time, err error) {
+		defer func() {
+			if recover() != nil {
+				until, err = time.Time{}, denied
+			}
+		}()
+		until = earlierDeadline(hard, time.Now().Add(5*time.Second))
+		for _, entry := range targets {
+			if ctx.Err() != nil || !time.Now().Before(until) {
+				return time.Time{}, denied
+			}
+			bound, err := check(ctx, entry)
+			now := time.Now()
+			if err != nil || !now.Before(bound) || bound.After(now.Add(5*time.Second)) {
+				return time.Time{}, denied
+			}
+			until = earlierDeadline(until, bound)
+		}
+		return until, nil
+	}
+	return probe, nil
+}
+
+func gatewayTargets(state tls.ConnectionState, owner string) ([]revocation.CredentialEntry, time.Time, error) {
+	denied := &Error{Code: SecurityFailure}
+	if len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
+		return nil, time.Time{}, denied
+	}
+	chain := state.VerifiedChains[0]
+	targets, err := certificateTargets(owner, chain[0])
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	expiry := chain[0].NotAfter
+	for _, cert := range chain[1:] {
+		if cert == nil || cert.NotAfter.IsZero() {
+			return nil, time.Time{}, denied
+		}
+		expiry = earlierDeadline(expiry, cert.NotAfter)
+	}
+	return targets, expiry, nil
 }

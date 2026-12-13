@@ -8,12 +8,15 @@ import (
 	"errors"
 	"time"
 
+	"github.com/solodyagin/outgate-sdk/internal/lease"
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
 )
 
 // Run owns this state. The sole acquisition worker is joined before the next
 // Connect or final clear; the connector's slot also serializes source access.
 type quicRenewal struct {
+	guard               *lease.Controller
+	revoke              func()
 	config              QUICConfig
 	register            v1.Register
 	slot                chan struct{}

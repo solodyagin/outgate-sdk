@@ -53,3 +53,35 @@ Manifest соответствует [credential-provider.schema.json](https://gi
 Deployment сначала пишет защищённые файлы нового поколения, затем атомарно заменяет manifest. Опубликованные файлы остаются неизменными на время чтения; provider читает один manifest и возвращает только целый snapshot с собственными копиями. Проверка CA/SAN/срока и monotonic generation выполняется connector перед dial; grant binding проверяет gateway. Source не хранит durable generation ledger. Права доступа/ACL, symlinks и доверенные пути обеспечивает deployment на Linux/Windows. Provider проверяет regular-file type перед open и на открытом descriptor, но эти проверки не защищают от подмены файлов злоумышленником с правами записи в credential directory.
 
 Неполные/некорректные файлы дают retryable `credential_unavailable` без путей, parser text или содержимого даже в Unwrap; следующая acquisition заново читает manifest. Context проверяется между ограниченными чтениями, но не прерывает системную filesystem operation. Connector сохраняет единственный source slot до фактического возврата. Filesystem watcher отсутствует: при `Config.QUIC` файлы перечитываются при startup/reconnect и запланированных proactive acquisition/retry; standalone source не запускает фоновой работы. Native Windows runtime-приёмку provider следует выполнять отдельно от cross-compile.
+
+## Проверка отзывов при регистрации и во время сессии
+
+Для встроенного production connector укажите в `QUICConfig` поле
+
+```go
+CredentialRevocations: &client.QUICCredentialRevocations{
+    GatewayOwner: "gateway-service",
+    CheckCredential: store.CheckCredentialFreshness,
+},
+```
+
+`store` — [CredentialSQLite](../revocation/credential-sqlite.md) с актуальным
+источником для собственного service и доверенного владельца шлюза.
+Привязка владельца к настроенному endpoint и ServerName задаётся при развёртывании.
+Нужен `Client.Run` для владения проверками. Standalone `NewQUICConnector`
+и development отклоняют эту настройку. Без неё встроенные проверки отзывов
+QUIC выключены. Настройка исходящих [HTTPS-вызовов](service_http.md) отдельная.
+
+После mTLS, до открытия stream 0 и передачи grant, SDK проверяет SPKI и serial
+обоих сертификатов и публичный grant ID регистрируемого service. SQLite включает
+отзыв соответствующих владельцев. Один последовательный цикл проверяет тот же
+набор при ожидании ACK, обслуживании и drain. Интервал до 1s, бюджет раунда
+до 2s, срок снимка до 5s. Проверки ограничены исходными сроками обеих цепочек
+и Session.SecurityDeadline. Срок grant из ACK дополнительно ограничивает
+работу сессии. Проверка отзывов не подтверждает ни права grant, ни политику,
+ни готовность replay. Независимый SecurityReady остаётся обязательным.
+
+При зависшей начальной проверке таймер закрывает физическое соединение.
+При потере допуска в активной сессии клиент вызывает Revoke и закрывает QUIC.
+До фактического возврата проверки Run сохраняет владение, не открывает новую
+сессию и не завершает Done. Хранилище должно оставаться доступным до Done.

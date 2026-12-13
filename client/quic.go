@@ -25,6 +25,8 @@ import (
 // QUICConfig has explicit trust and one credential source. There is no custom
 // tls.Config, ambient system trust, 0-RTT, or transport/security fallback.
 type QUICConfig struct {
+	// CredentialRevocations requires Client.Run ownership and production mTLS.
+	CredentialRevocations                       *QUICCredentialRevocations
 	Address, ServerName, TrustDomain            string
 	ServerRoots, ClientRoots                    *x509.CertPool
 	Register                                    v1.Register
@@ -57,6 +59,13 @@ func NewQUICConnector(config QUICConfig) (Connect, error) {
 
 func newQUICConnector(config QUICConfig, renewal *quicRenewal) (Connect, error) {
 	invalid := func() (Connect, error) { return nil, &Error{Code: InvalidConfig} }
+	if config.CredentialRevocations != nil {
+		binding := *config.CredentialRevocations
+		if renewal == nil || config.Development || binding.CheckCredential == nil || !serviceID(binding.GatewayOwner) {
+			return invalid()
+		}
+		config.CredentialRevocations = &binding
+	}
 	host, port, err := net.SplitHostPort(config.Address)
 	number, portErr := strconv.ParseUint(port, 10, 16)
 	if err != nil || host == "" || portErr != nil || number == 0 || config.ServerName == "" || strings.ContainsAny(config.ServerName, "/*@?#\\ \r\n\t") || config.Credentials == nil || config.ServerRoots == nil || len(config.ServerRoots.Subjects()) == 0 {
@@ -220,12 +229,20 @@ func newQUICConnector(config QUICConfig, renewal *quicRenewal) (Connect, error) 
 				_ = conn.CloseWithError(quiccontrol.CodeProtocol, "protocol_error")
 			}
 		}()
+		if binding := config.CredentialRevocations; binding != nil {
+			deadline = earlierDeadline(deadline, config.Session.SecurityDeadline)
+			deadline, err = renewal.watchRegistration(parent, conn, *binding, snapshot, register.ServiceID, deadline)
+			if err != nil {
+				return nil, options, err
+			}
+		}
 		carrier, ack, err := quiccontrol.Open(parent, conn, quiccontrol.Options{Development: config.Development, RegisterTimeout: config.RegisterTimeout}, snapshot.Credential, register)
 		if err != nil {
 			return nil, options, err
 		}
 		now := time.Now()
-		if !deadline.IsZero() && !now.Before(deadline) || !config.Session.SecurityDeadline.IsZero() && !now.Before(config.Session.SecurityDeadline) || ack.CredentialExpiresAt != nil && !now.Before(time.Unix(*ack.CredentialExpiresAt, 0)) {
+		invalidLease := renewal != nil && renewal.guard != nil && !renewal.guard.Valid()
+		if invalidLease || !deadline.IsZero() && !now.Before(deadline) || !config.Session.SecurityDeadline.IsZero() && !now.Before(config.Session.SecurityDeadline) || ack.CredentialExpiresAt != nil && !now.Before(time.Unix(*ack.CredentialExpiresAt, 0)) {
 			_ = carrier.Revoke()
 			return nil, options, &Error{Code: SecurityFailure}
 		}

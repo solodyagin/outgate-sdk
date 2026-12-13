@@ -14,7 +14,7 @@
 | Session readiness / security lease renewal / drain / fence | ТЗ 3.7, 3.21, 5.6; protocol 8 | [sessionstate](../sessionstate/README.md), `sessionstate`, [quicsession](../transport/quicsession/README.md); `package ./sessionstate ./transport/quicsession` |
 | QUIC bootstrap / streaming HTTP/3 | ТЗ 4.2, 5.6; protocol 3, 5, 8, 11–12 | [quiccontrol](../transport/quiccontrol/README.md), [quichttp](../transport/quichttp/README.md), их код/тесты; `package ./transport/...`; gateway interoperability отдельно |
 | Public lifecycle / reconnect | ТЗ 3.10, 3.21, 5.6; protocol 8 | [client](../client/README.md), `client/client.go`, тесты; `package ./client` |
-| Credential snapshots / dial / renewal | ТЗ 3.25, 6.5; gateway `docs/credentials.md` | [QUIC client](../client/quic.md), `client/quic.go`, `credentials*.go`, `renewal.go`, тесты; `package ./client` |
+| Credential snapshots / dial / renewal | ТЗ 3.25, 5.5.1, 6.5; protocol 9.7; gateway `docs/credentials.md` | [QUIC client](../client/quic.md), `client/quic.go`, `client/quic_credentials.go`, `credentials*.go`, `renewal.go`, тесты; `package ./client` |
 | Signed background HTTPS / discovery | ТЗ 3.14, 3.16, 3.22, 5.5.1; protocol 9–10 | `client/service_credentials.go` (caller credentials, target service, verified gateway TLS), [service HTTP](../client/service_http.md), [discovery](../client/discovery.md), соответствующие `.go`/tests; `package ./client ./protocol/v1` |
 | HMAC profile / replay proof | ТЗ 3.15, 4.6, 5.5.2; protocol 9 | [httpsig](../httpsig/README.md), `httpsig`, signature fixtures; `package ./httpsig` |
 | SQLite replay storage / recovery | ТЗ 5.5.2, 6.4 и 8.8, protocol 9.3 | [replay](../replay/README.md), `replay/sqlite.go`, `replay/schema.go`, `package ./replay ./httpsig` |

@@ -141,7 +141,11 @@ func New(config Config) (*Client, error) {
 	if config.Connect == nil || config.Handler == nil || config.ConnectTimeout <= 0 || config.ConnectTimeout > 30*time.Second || config.BackoffMin < time.Millisecond || config.BackoffMax < config.BackoffMin || config.BackoffMax > 30*time.Second {
 		return nil, &Error{Code: InvalidConfig}
 	}
-	return &Client{config: config, renewal: renewal, http: outgoing, status: ClientStatus{State: sessionstate.Created}, wake: make(chan struct{}, 1), changed: make(chan struct{}), done: make(chan struct{})}, nil
+	client := &Client{config: config, renewal: renewal, http: outgoing, status: ClientStatus{State: sessionstate.Created}, wake: make(chan struct{}, 1), changed: make(chan struct{}), done: make(chan struct{})}
+	if renewal != nil {
+		renewal.revoke = client.Revoke
+	}
+	return client, nil
 }
 
 func (c *Client) Done() <-chan struct{} { return c.done }
@@ -384,6 +388,7 @@ func (c *Client) Run(ctx context.Context) (result error) {
 			if carrier != nil {
 				_ = carrier.Close()
 			}
+			c.renewal.stopGuard()
 			if closing {
 				c.mu.Lock()
 				c.finishLocked(nil)
@@ -433,6 +438,7 @@ func (c *Client) Run(ctx context.Context) (result error) {
 					c.mu.Unlock()
 					var wasReady, rotated bool
 					err, wasReady, rotated = c.serve(service)
+					c.renewal.stopGuard()
 					if wasReady {
 						backoff = c.config.BackoffMin
 					}
@@ -462,6 +468,7 @@ func (c *Client) Run(ctx context.Context) (result error) {
 				}
 			}
 		}
+		c.renewal.stopGuard()
 		safe, retry := classify(err)
 		c.mu.Lock()
 		c.status.LastErrorCode = safe.Code
