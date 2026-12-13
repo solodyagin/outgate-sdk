@@ -97,3 +97,15 @@ actual5s native stream termination остаются следующей рабо�
 source bound, а context ограничивает только выполнение операции. Caller обязан
 пересечь freshness с original exchange/hard deadlines. `CheckCredential` сохраняет
 своё context-capped поведение. См. [incoming delivery adapter](../delivery/credential-authority.md).
+
+### Отмена проверки активного потока
+
+`CheckCredentialFreshness` отклоняет отменённый вызов. Отмена запроса при
+ожидании SQL gate не означает сбой общего источника. После захвата gate
+операция сохранения clock watermark завершается под исходным абсолютным
+deadline (до 2s). При отмене caller положительный результат отбрасывается.
+Это позволяет закрыть отозванный поток, сохранив независимую проверку QUIC
+или соседнего запроса. Владелец остаётся занят до фактического завершения.
+Ошибки SQL, истечение бюджета операции, Invalidate, потеря состояния или
+неопределённый commit по-прежнему закрывают доступ. Правила Apply, Position
+и обычного CheckCredential не меняются.

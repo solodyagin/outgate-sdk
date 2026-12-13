@@ -503,3 +503,66 @@ func TestCredentialSQLiteProbeContextDoesNotResetAuthoritativeFreshness(t *testi
 		t.Fatal("canceled probe returned freshness")
 	}
 }
+
+func TestCredentialFreshnessCancellationIsLocal(t *testing.T) {
+	for _, stage := range []string{"queued", "transaction", "invalidation", "deadline"} {
+		t.Run(stage, func(t *testing.T) {
+			s, c, now := credentialSetup(t)
+			must(t, s.Apply(t.Context(), credentialUpdate(c, *now, 1)))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			target := credentialTarget("service")
+			if stage == "queued" {
+				must(t, s.lock(t.Context()))
+				cancel()
+				_, err := s.CheckCredentialFreshness(ctx, target)
+				s.unlock()
+				if !errors.Is(err, ErrUnavailable) {
+					t.Fatal("canceled gate admitted")
+				}
+			} else {
+				if stage == "deadline" {
+					var end context.CancelFunc
+					ctx, end = context.WithTimeout(ctx, 100*time.Millisecond)
+					defer end()
+				}
+				// The second clock sample is taken after BeginTx.
+				samples := 0
+				s.clock = func() time.Time {
+					samples++
+					if samples == 2 {
+						switch stage {
+						case "deadline":
+							<-ctx.Done()
+						case "invalidation":
+							s.Invalidate()
+							cancel()
+						default:
+							cancel()
+						}
+					}
+					return *now
+				}
+				if until, err := s.CheckCredentialFreshness(ctx, target); !until.IsZero() || !errors.Is(err, ErrUnavailable) || ctx.Err() == nil {
+					t.Fatal("canceled check returned authority", err)
+				}
+			}
+			position, err := s.Position(t.Context())
+			must(t, err)
+			if stage == "invalidation" || stage == "deadline" {
+				if !position.FullRequired {
+					t.Fatal("lost failure fence")
+				}
+				return
+			}
+			if position.FullRequired {
+				t.Fatal("exchange cancellation revoked unrelated credentials")
+			}
+			until, err := s.CheckCredentialFreshness(t.Context(), target)
+			must(t, err)
+			if !until.Equal(now.Add(5 * time.Second)) {
+				t.Fatal("unexpected snapshot change")
+			}
+		})
+	}
+}

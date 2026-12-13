@@ -444,17 +444,36 @@ func credentialOperationLive(ctx context.Context) bool {
 }
 
 func (s *CredentialSQLite) checkCredential(parent context.Context, target CredentialEntry, bindContext bool) (until time.Time, err error) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	if err = s.lock(ctx); err != nil {
+		// A canceled reader that never acquired the gate observed no source
+		// failure. Keep timeout, ordinary admission and store failures fail closed.
+		if bindContext || ctx.Err() != context.Canceled {
+			s.Invalidate()
+		}
+		return time.Time{}, err
+	}
+	defer s.unlock()
+	if !bindContext {
+		// A sibling probe or the request itself may cancel during the watermark
+		// write. Finish under the same absolute deadline so cancel cannot make the
+		// commit ambiguous. Discard its result for the canceled caller only.
+		deadline, _ := ctx.Deadline()
+		var end context.CancelFunc
+		ctx, end = context.WithDeadline(context.WithoutCancel(ctx), deadline)
+		defer end()
+		defer func() {
+			if err == nil && !credentialOperationLive(parent) {
+				until, err = time.Time{}, ErrUnavailable
+			}
+		}()
+	}
 	defer func() {
 		if err != nil && !errors.Is(err, ErrConfig) && !errors.Is(err, ErrCredentialRevoked) {
 			s.Invalidate()
 		}
 	}()
-	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
-	defer cancel()
-	if err = s.lock(ctx); err != nil {
-		return time.Time{}, err
-	}
-	defer s.unlock()
 	generation := s.invalidations.Load()
 	var acquired time.Time
 	defer func() {
