@@ -74,7 +74,7 @@ func (call *serviceHTTPCall) verifyGateway(state tls.ConnectionState, owner stri
 	if err := call.peer.start(call, targets, hard, expiry); err != nil {
 		return err
 	}
-	if call.ctx.Err() != nil || !call.local.controller.Valid() || !call.peer.controller.Valid() {
+	if !call.live() || !call.peer.controller.Valid() {
 		return denied
 	}
 	return nil

@@ -75,6 +75,10 @@ type Effect struct {
 }
 
 type Snapshot struct {
+	// Deadline is the earlier of the immutable/shortening hard bounds and
+	// the independently replaceable security freshness lease.
+	HardDeadline, SecurityLeaseDeadline time.Time
+
 	Phase            Phase
 	TransportActive  bool
 	CleanupRequired  bool
@@ -146,7 +150,9 @@ func New(c Config) (*State, error) {
 
 func (s *State) Snapshot() Snapshot {
 	out := Snapshot{Phase: s.phase, TransportActive: s.active, CleanupRequired: s.cleanup, SessionID: s.sessionID, Sequence: s.sequence, LastStatus: s.lastStatus, Deadline: earlier(s.registerDeadline, s.drainDeadline), Fenced: s.fence, Commands: len(s.commands)}
-	out.Deadline = earlier(out.Deadline, earlier(s.securityDeadline, earlier(s.securityLeaseDeadline, s.expiry)))
+	out.HardDeadline = earlier(out.Deadline, earlier(s.securityDeadline, s.expiry))
+	out.SecurityLeaseDeadline = s.securityLeaseDeadline
+	out.Deadline = earlier(out.HardDeadline, out.SecurityLeaseDeadline)
 	out.ProbeOutstanding = s.probeRunning
 	out.NativeActive = s.nativeActive
 	out.LocalReady = s.config.Local == Service && s.active && s.registered && s.phase != Draining && s.eligible(s.lastTime)

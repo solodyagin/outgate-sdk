@@ -214,7 +214,7 @@ func TestOutgoingCredentialRenewalHardBound(t *testing.T) {
 	}}, &e.config)
 	must(t, err)
 	// Isolate the lease controller from the independent call deadline timer.
-	call, err := state.acquire(t.Context(), time.Time{})
+	call, err := state.acquire(t.Context(), time.Time{}, 0, time.Time{})
 	must(t, err)
 	defer call.finish()
 	must(t, call.bindCredentials(leaf, string(grant), "target-service", false, hard))

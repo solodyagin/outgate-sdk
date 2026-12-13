@@ -269,8 +269,9 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	epoch := c.renewal.httpEpoch
 	certificate, grantID := c.renewal.httpCertificate, c.renewal.httpGrantID
 	bearer := c.renewal.httpDiscoveryBearer
-	deadline := earlierDeadline(c.renewal.expiry, c.service.Snapshot().Deadline)
-	call, err := c.http.acquire(req.Context(), deadline)
+	snapshot := c.service.Snapshot()
+	deadline := earlierDeadline(c.renewal.expiry, snapshot.HardDeadline)
+	call, err := c.http.acquire(req.Context(), deadline, epoch, snapshot.SecurityLeaseDeadline)
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -371,7 +372,7 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	if !ready {
 		return nil, ErrClientNotReady
 	}
-	if call.ctx.Err() != nil || call.local.controller != nil && !call.local.controller.Valid() {
+	if !call.live() {
 		return nil, &Error{Code: SecurityFailure, cause: call.ctx.Err()}
 	}
 	if clone.Body != nil && clone.Body != http.NoBody {
@@ -471,19 +472,22 @@ func serviceRequestHeaders(req *http.Request, origin string) ([]v1.Header, error
 }
 
 type serviceHTTPCall struct {
-	local     credentialGuard
-	peerMu    sync.Mutex
-	peerBound chan struct{}
-	peer      credentialGuard
-	owner     *serviceHTTPState
-	ctx       context.Context
-	cancel    context.CancelFunc
-	once      sync.Once
-	timer     *time.Timer // protected by owner.mu
-	deadline  time.Time
+	epoch          uint64
+	freshness      time.Time // protected by owner.mu
+	freshnessTimer *time.Timer
+	local          credentialGuard
+	peerMu         sync.Mutex
+	peerBound      chan struct{}
+	peer           credentialGuard
+	owner          *serviceHTTPState
+	ctx            context.Context
+	cancel         context.CancelFunc
+	once           sync.Once
+	timer          *time.Timer // protected by owner.mu
+	deadline       time.Time
 }
 
-func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (*serviceHTTPCall, error) {
+func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time, epoch uint64, freshness time.Time) (*serviceHTTPCall, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.active) >= s.config.MaxConcurrent {
@@ -492,11 +496,14 @@ func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (
 	if parent.Err() != nil {
 		return nil, &Error{Code: TransportFailure, cause: parent.Err()}
 	}
-	if !deadline.IsZero() && !time.Now().Before(deadline) {
+	if until := earlierDeadline(deadline, freshness); !until.IsZero() && !time.Now().Before(until) {
 		return nil, &Error{Code: SecurityFailure}
 	}
 	ctx, cancel := context.WithCancel(parent)
-	call := &serviceHTTPCall{owner: s, ctx: ctx, cancel: cancel, deadline: deadline}
+	call := &serviceHTTPCall{owner: s, ctx: ctx, cancel: cancel, deadline: deadline, epoch: epoch}
+	if !freshness.IsZero() {
+		call.renewLocked(freshness)
+	}
 	if !deadline.IsZero() {
 		call.timer = time.AfterFunc(max(time.Nanosecond, time.Until(deadline)), cancel)
 	}
@@ -531,6 +538,9 @@ func (call *serviceHTTPCall) release() {
 	defer s.mu.Unlock()
 	if call.timer != nil {
 		call.timer.Stop()
+	}
+	if call.freshnessTimer != nil {
+		call.freshnessTimer.Stop()
 	}
 	delete(s.active, call)
 	close(s.changed)

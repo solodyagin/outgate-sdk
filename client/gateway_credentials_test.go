@@ -152,7 +152,7 @@ func TestGatewayCredentialChainExpiry(t *testing.T) {
 	state, err := newServiceHTTP(&ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(), CheckCredential: check}, &e.config)
 	must(t, err)
 	hard := time.Now().Add(time.Minute)
-	call, err := state.acquire(t.Context(), hard)
+	call, err := state.acquire(t.Context(), hard, 0, time.Time{})
 	must(t, err)
 	defer call.finish()
 	must(t, call.bindCredentials(local, "AAAAAAAAAAAAAAAAAAAAAA", "target-service", false, hard))

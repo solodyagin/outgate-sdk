@@ -86,6 +86,7 @@ type ClientStatus struct {
 // Client never overlaps old handlers/callbacks with a new Connect invocation.
 // New performs validation only; Run starts I/O exactly once.
 type Client struct {
+	securitySequence           uint64
 	mu                         sync.Mutex
 	config                     Config
 	status                     ClientStatus
@@ -218,6 +219,7 @@ func (c *Client) SetSecurity(ready bool, deadline time.Time) error {
 	if c.service == nil {
 		return ErrClientNotReady
 	}
+	c.securitySequence++
 	err := c.service.SetSecurity(ready, deadline)
 	c.http.shorten(deadline)
 	c.statusLocked()
