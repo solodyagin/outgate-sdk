@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"time"
@@ -11,25 +12,88 @@ import (
 	"github.com/solodyagin/outgate-sdk/revocation"
 )
 
-// Capture only public identifiers of the accepted generation. Never follow
-// rotations during a stream or infer a gateway certificate owner from Host.
-func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, target string, discovery bool, hard time.Time) error {
-	denied := &Error{Code: SecurityFailure}
-	if leaf == nil || len(leaf.RawSubjectPublicKeyInfo) == 0 || leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 || leaf.SerialNumber.BitLen() > 1024 || hard.IsZero() || leaf.NotAfter.IsZero() {
-		return denied
+type credentialGuard struct {
+	controller *lease.Controller
+	done       <-chan struct{}
+}
+
+func (guard *credentialGuard) wait() {
+	if guard.done != nil {
+		<-guard.done
 	}
-	hard = earlierDeadline(hard, leaf.NotAfter)
-	caller := call.owner.caller
+}
+
+func certificateTargets(owner string, leaf *x509.Certificate) ([]revocation.CredentialEntry, error) {
+	if leaf == nil || len(leaf.RawSubjectPublicKeyInfo) == 0 || leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 || leaf.SerialNumber.BitLen() > 1024 || leaf.NotAfter.IsZero() {
+		return nil, &Error{Code: SecurityFailure}
+	}
 	hash := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
-	targets := []revocation.CredentialEntry{
-		{ServiceID: caller, Kind: "spki_sha256", Value: hex.EncodeToString(hash[:])},
-		{ServiceID: caller, Kind: "certificate_serial", Value: leaf.SerialNumber.Text(16)},
-		{ServiceID: caller, Kind: "grant_id", Value: grant},
-		{ServiceID: target, Kind: "service"},
+	return []revocation.CredentialEntry{
+		{ServiceID: owner, Kind: "spki_sha256", Value: hex.EncodeToString(hash[:])},
+		{ServiceID: owner, Kind: "certificate_serial", Value: leaf.SerialNumber.Text(16)},
+	}, nil
+}
+
+// Capture only public identifiers of the accepted generation.
+func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, target string, discovery bool, hard time.Time) error {
+	caller := call.owner.caller
+	targets, err := certificateTargets(caller, leaf)
+	if err != nil {
+		return err
 	}
+	targets = append(targets,
+		revocation.CredentialEntry{ServiceID: caller, Kind: "grant_id", Value: grant},
+		revocation.CredentialEntry{ServiceID: target, Kind: "service"},
+	)
 	if !discovery {
 		targets = append(targets, revocation.CredentialEntry{ServiceID: caller, Kind: "hmac_key_id", Value: call.owner.config.SigningKey.ID})
 	}
+	return call.local.start(call, targets, hard, leaf.NotAfter)
+}
+
+// VerifyConnection runs after normal TLS verification and before HTTP writes.
+// The dial goroutine may arrive after caller cancellation. Never attach a new
+// checker to a released reservation, even if the transport attempts a redial.
+func (call *serviceHTTPCall) verifyGateway(state tls.ConnectionState, owner string, hard time.Time) error {
+	denied := &Error{Code: SecurityFailure}
+	if call.local.controller == nil || len(state.VerifiedChains) == 0 || len(state.VerifiedChains[0]) == 0 {
+		return denied
+	}
+	chain := state.VerifiedChains[0]
+	targets, err := certificateTargets(owner, chain[0])
+	if err != nil {
+		return err
+	}
+	expiry := chain[0].NotAfter
+	for _, cert := range chain[1:] {
+		if cert == nil || cert.NotAfter.IsZero() {
+			return denied
+		}
+		expiry = earlierDeadline(expiry, cert.NotAfter)
+	}
+	call.peerMu.Lock()
+	if call.ctx.Err() != nil || call.peerBound != nil {
+		call.peerMu.Unlock()
+		return denied
+	}
+	call.peerBound = make(chan struct{})
+	defer close(call.peerBound)
+	call.peerMu.Unlock()
+	if err := call.peer.start(call, targets, hard, expiry); err != nil {
+		return err
+	}
+	if call.ctx.Err() != nil || !call.local.controller.Valid() || !call.peer.controller.Valid() {
+		return denied
+	}
+	return nil
+}
+
+func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.CredentialEntry, hard, expiry time.Time) error {
+	denied := &Error{Code: SecurityFailure}
+	if hard.IsZero() {
+		return denied
+	}
+	hard = earlierDeadline(hard, expiry)
 	for _, entry := range targets {
 		if entry.Validate() != nil {
 			return denied
@@ -57,7 +121,7 @@ func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, targ
 	// The caller can leave on timeout even if the store is still cleaning up.
 	// finish keeps this admission charged until the checker actually exits.
 	done := make(chan struct{})
-	call.checkerDone = done
+	guard.done = done
 	var initial time.Time
 	var err error
 	go func() {
@@ -72,7 +136,7 @@ func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, targ
 	if err != nil || ctx.Err() != nil || !time.Now().Before(deadline) || !time.Now().Before(initial) {
 		return denied
 	}
-	call.credentials = lease.Start(call.ctx, time.Second, 2*time.Second, denied, initial, hard, func(error) { call.cancel() }, probe)
-	call.checkerDone = call.credentials.Done()
+	guard.controller = lease.Start(call.ctx, time.Second, 2*time.Second, denied, initial, hard, func(error) { call.cancel() }, probe)
+	guard.done = guard.controller.Done()
 	return nil
 }

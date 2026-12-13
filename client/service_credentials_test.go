@@ -63,11 +63,11 @@ func TestOutgoingCredentialTargets(t *testing.T) {
 }
 
 func TestOutgoingCredentialStream(t *testing.T) {
-	for _, mode := range []string{"hmac", "caller", "target", "unavailable", "blocked"} {
+	for _, mode := range []string{"hmac", "caller", "target", "unavailable", "blocked", "gateway-serial", "gateway-service", "gateway-blocked"} {
 		t.Run(mode, func(t *testing.T) {
 			e := dialEnv(t)
 			caller := e.config.Register.ServiceID
-			cfg := revocation.CredentialSQLiteConfig{Path: filepath.Join(t.TempDir(), "credential.db"), ServiceID: caller, Owners: []string{caller, "target-service"}, Epoch: [32]byte{1}, Capacity: 16, MaxBatch: 16}
+			cfg := revocation.CredentialSQLiteConfig{Path: filepath.Join(t.TempDir(), "credential.db"), ServiceID: caller, Owners: []string{caller, "target-service", "gateway-owner"}, Epoch: [32]byte{1}, Capacity: 16, MaxBatch: 16}
 			must(t, revocation.InitializeCredentialSQLite(t.Context(), cfg))
 			store, err := revocation.OpenCredentialSQLite(t.Context(), cfg)
 			must(t, err)
@@ -81,9 +81,13 @@ func TestOutgoingCredentialStream(t *testing.T) {
 			entered, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			defer close(release)
 			check := func(ctx context.Context, entry revocation.CredentialEntry) (time.Time, error) {
-				if entry.Kind == "spki_sha256" && calls.Add(1) == 2 {
+				owner := caller
+				if mode == "gateway-serial" || mode == "gateway-service" || mode == "gateway-blocked" {
+					owner = "gateway-owner"
+				}
+				if entry.ServiceID == owner && entry.Kind == "spki_sha256" && calls.Add(1) == 2 {
 					close(entered)
-					if mode == "blocked" {
+					if mode == "blocked" || mode == "gateway-blocked" {
 						<-release
 					}
 				}
@@ -100,7 +104,7 @@ func TestOutgoingCredentialStream(t *testing.T) {
 				<-r.Context().Done()
 				close(ended)
 			}))
-			c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(), MaxConcurrent: 1, CheckCredential: check})
+			c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(), MaxConcurrent: 1, CheckCredential: check, GatewayCredential: &GatewayCredentialBinding{Origin: server.URL, Owner: "gateway-owner"}})
 			h, err := c.ServiceHTTPClient(server.URL)
 			must(t, err)
 			resp, err := h.Do(httpRequest(t, "GET", server.URL+"/", nil))
@@ -109,6 +113,10 @@ func TestOutgoingCredentialStream(t *testing.T) {
 			await(t, entered)
 			start := time.Now()
 			switch mode {
+			case "gateway-serial":
+				apply(2, revocation.CredentialEntry{ServiceID: "gateway-owner", Kind: "certificate_serial", Value: "2"})
+			case "gateway-service":
+				apply(2, revocation.CredentialEntry{ServiceID: "gateway-owner", Kind: "service"})
 			case "hmac":
 				apply(2, revocation.CredentialEntry{ServiceID: caller, Kind: "hmac_key_id", Value: serviceHTTPKey().ID})
 			case "caller":
@@ -125,7 +133,7 @@ func TestOutgoingCredentialStream(t *testing.T) {
 			if _, err = io.Copy(io.Discard, resp.Body); err == nil {
 				t.Fatal("unexpected clean EOF")
 			}
-			if mode == "blocked" {
+			if mode == "blocked" || mode == "gateway-blocked" {
 				_, err = h.Do(httpRequest(t, "GET", server.URL+"/", nil))
 				var failure *Error
 				if !errors.As(err, &failure) || failure.Code != CallQuotaExceeded || calls.Load() != 2 {
@@ -215,7 +223,7 @@ func TestOutgoingCredentialRenewalHardBound(t *testing.T) {
 		t.Fatal("failed to extend healthy snapshot")
 	case <-time.After(time.Until(initial.Add(200 * time.Millisecond))):
 	}
-	if rounds.Load() < 2 || !call.credentials.Valid() {
+	if rounds.Load() < 2 || !call.local.controller.Valid() {
 		t.Fatal("no successful renewal")
 	}
 	select {

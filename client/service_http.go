@@ -17,7 +17,6 @@ import (
 
 	"github.com/solodyagin/outgate-sdk/delivery"
 	"github.com/solodyagin/outgate-sdk/httpsig"
-	"github.com/solodyagin/outgate-sdk/internal/lease"
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
 	"github.com/solodyagin/outgate-sdk/revocation"
 	"github.com/solodyagin/outgate-sdk/sessionstate"
@@ -29,13 +28,23 @@ type HMACKey struct {
 	Secret []byte
 }
 
+// GatewayCredentialBinding assigns a trusted revocation owner to exactly one
+// HTTPS origin. TLS hostname and chain verification remain mandatory.
+type GatewayCredentialBinding struct {
+	Origin string
+	Owner  string
+}
+
 // ServiceHTTPConfig enables ordinary background HTTPS calls with Config.QUIC.
 // ServerRoots is explicit service-listener trust, separate from tunnel trust.
 // Discovery uses a separate bounded authenticated GET; user delegation and WebSocket upgrades are not supported yet.
 type ServiceHTTPConfig struct {
 	// CheckCredential enables production caller credential and target service
 	// checks. Bind CredentialSQLite.CheckCredentialFreshness, not a context-capped lease.
-	CheckCredential                                                          func(context.Context, revocation.CredentialEntry) (time.Time, error)
+	CheckCredential func(context.Context, revocation.CredentialEntry) (time.Time, error)
+	// GatewayCredential enables additional verified gateway certificate checks.
+	// Requires CheckCredential. Caller and gateway probes can run concurrently.
+	GatewayCredential                                                        *GatewayCredentialBinding
 	ServerRoots                                                              *x509.CertPool
 	SigningKey                                                               HMACKey
 	MaxConcurrent                                                            int
@@ -74,6 +83,15 @@ func newServiceHTTP(config *ServiceHTTPConfig, quic *QUICConfig) (*serviceHTTPSt
 		return bad()
 	}
 	c := *config
+	if c.GatewayCredential != nil {
+		binding := *c.GatewayCredential
+		origin, err := gatewayOrigin(binding.Origin)
+		if err != nil || c.CheckCredential == nil || !serviceID(binding.Owner) {
+			return bad()
+		}
+		binding.Origin = origin
+		c.GatewayCredential = &binding
+	}
 	if c.MaxConcurrent == 0 {
 		c.MaxConcurrent = 100
 	}
@@ -178,22 +196,33 @@ func httpOrigin(u *url.URL) (string, error) {
 	return "https://" + host, nil
 }
 
+func gatewayOrigin(gatewayURL string) (string, error) {
+	if len(gatewayURL) > len("https://")+512+1 {
+		return "", &Error{Code: InvalidConfig}
+	}
+	u, err := url.Parse(gatewayURL)
+	origin, originErr := httpOrigin(u)
+	if err != nil || originErr != nil || u.Path != "" && u.Path != "/" || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || strings.Contains(gatewayURL, "#") {
+		return "", &Error{Code: InvalidConfig}
+	}
+	return origin, nil
+}
+
 // ServiceHTTPClient constructs a bound HTTPS client without sockets. Every call
 // is admitted against current Ready/security state and uses the accepted pair.
 // Redirects and transparent business retries are disabled. Ordinary HTTP/1.1
 // uses a fresh connection per request until a no-replay pooling adapter exists.
 func (c *Client) ServiceHTTPClient(gatewayURL string) (*http.Client, error) {
-	u, err := url.Parse(gatewayURL)
-	origin, originErr := httpOrigin(u)
-	if err != nil || originErr != nil || u.Path != "" && u.Path != "/" || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || strings.Contains(gatewayURL, "#") {
-		return nil, &Error{Code: InvalidConfig}
+	origin, err := gatewayOrigin(gatewayURL)
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.finished || c.closing {
 		return nil, ErrClientClosed
 	}
-	if c.http == nil {
+	if c.http == nil || c.http.config.GatewayCredential != nil && c.http.config.GatewayCredential.Origin != origin {
 		return nil, &Error{Code: InvalidConfig}
 	}
 	return &http.Client{Transport: &serviceHTTPTransport{client: c, origin: origin}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
@@ -314,6 +343,20 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	if !c.http.development {
 		tlsConfig.Certificates = []tls.Certificate{certificate}
 	}
+	if binding := config.GatewayCredential; binding != nil {
+		tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
+			if err := call.verifyGateway(state, binding.Owner, deadline); err != nil {
+				return err
+			}
+			// External TLS-time work can span a rotation or shutdown.
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.finished || c.closing || c.service == nil || c.statusLocked().State != sessionstate.Ready || c.renewal.httpEpoch != epoch {
+				return &Error{Code: SecurityFailure}
+			}
+			return nil
+		}
+	}
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: config.DialTimeout}).DialContext, TLSClientConfig: tlsConfig, TLSHandshakeTimeout: config.TLSHandshakeTimeout, ResponseHeaderTimeout: config.ResponseHeaderTimeout, MaxResponseHeaderBytes: 32768, DisableKeepAlives: true, DisableCompression: true, ForceAttemptHTTP2: false, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}
 	defer transport.CloseIdleConnections()
 	// Dispatch is linearized after all external security work. A request held
@@ -328,7 +371,7 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	if !ready {
 		return nil, ErrClientNotReady
 	}
-	if call.ctx.Err() != nil || call.credentials != nil && !call.credentials.Valid() {
+	if call.ctx.Err() != nil || call.local.controller != nil && !call.local.controller.Valid() {
 		return nil, &Error{Code: SecurityFailure, cause: call.ctx.Err()}
 	}
 	if clone.Body != nil && clone.Body != http.NoBody {
@@ -339,7 +382,8 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	if err != nil {
 		code := TransportFailure
 		var verification *tls.CertificateVerificationError
-		if errors.As(err, &verification) {
+		var security *Error
+		if errors.As(err, &verification) || errors.As(err, &security) && security.Code == SecurityFailure {
 			code = SecurityFailure
 		}
 		return nil, &Error{Code: code, cause: err}
@@ -427,14 +471,16 @@ func serviceRequestHeaders(req *http.Request, origin string) ([]v1.Header, error
 }
 
 type serviceHTTPCall struct {
-	credentials *lease.Controller
-	checkerDone <-chan struct{}
-	owner       *serviceHTTPState
-	ctx         context.Context
-	cancel      context.CancelFunc
-	once        sync.Once
-	timer       *time.Timer // protected by owner.mu
-	deadline    time.Time
+	local     credentialGuard
+	peerMu    sync.Mutex
+	peerBound chan struct{}
+	peer      credentialGuard
+	owner     *serviceHTTPState
+	ctx       context.Context
+	cancel    context.CancelFunc
+	once      sync.Once
+	timer     *time.Timer // protected by owner.mu
+	deadline  time.Time
 }
 
 func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (*serviceHTTPCall, error) {
@@ -460,15 +506,21 @@ func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (
 func (call *serviceHTTPCall) finish() {
 	call.once.Do(func() {
 		call.cancel()
-		if call.checkerDone != nil {
-			select {
-			case <-call.checkerDone:
-			default:
-				// Do not block native body cancellation on a stuck checker.
-				// Keep the call charged until its actual owner exits.
-				go func() { <-call.checkerDone; call.release() }()
-				return
-			}
+		// net/http may still be dialing after RoundTrip returns. Cancellation
+		// and the peer handshake registration are ordered by peerMu.
+		call.peerMu.Lock()
+		bound := call.peerBound
+		call.peerMu.Unlock()
+		if bound != nil || call.local.done != nil {
+			go func() {
+				if bound != nil {
+					<-bound
+					call.peer.wait()
+				}
+				call.local.wait()
+				call.release()
+			}()
+			return
 		}
 		call.release()
 	})
