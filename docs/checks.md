@@ -35,3 +35,12 @@ python3 -B tests/check.py full --plan
 - Проверки из корня SDK: `python3 tests/fixtures/protocol/v1/verify.py`, `GOWORK=off go mod verify`, `python3 -B tests/verify_sbom.py`, `GOWORK=off go test -race ./...`, `GOWORK=off go vet ./...`. Для parser изменений нужны негативные/граничные тесты, golden bytes и при необходимости fuzz targets.
 - Проверка домашних путей в отслеживаемых текстовых файлах: `python3 -B tests/check_local_paths.py`; её тесты: `python3 -B -m unittest discover -s tests -p 'test_check_local_paths.py'`. Проверка выполняется в CI на Linux/Windows, читает рабочие версии файлов из `git ls-files` и сообщает только файл/строку. Новые файлы охватываются после добавления в Git. Это проверка распространённых форм домашних путей, не универсальный поиск персональных данных или проверка истории Git; прочие персональные и временные пути проверяйте при review.
 - Windows compile проверяйте отдельно: `GOWORK=off GOOS=windows GOARCH=amd64 go build ./...`, для тестов `go test -c` с теми же flags и выводом в `/tmp`. Cross-compile не означает native Windows runtime-приёмку.
+
+### Windows CI и SQLite
+
+В Windows CI команда `python tests/run_go_tests.py -p=1 ./...` запускает тесты
+пакетов последовательно. Несколько пакетов одновременно выполняли запись
+SQLite с WAL/FULL на общем диске runner. Раздельный запуск снижает конкуренцию
+между независимыми базами. Параллельные операции внутри тестов, проверки
+квот, дедлайны и требования к сохранности записей остаются прежними.
+Linux CI по-прежнему запускает обычные тесты и отдельный проход с race detector.

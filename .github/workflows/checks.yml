@@ -32,7 +32,14 @@ jobs:
         env:
           GOWORK: 'off'
       - run: python -B tests/verify_sbom.py
-      - run: python tests/run_go_tests.py ./...
+      # Avoid competing WAL/FULL flushes across packages on the Windows runner.
+      # Tests still exercise concurrent readers and writers within each package.
+      - if: runner.os == 'Windows'
+        run: python tests/run_go_tests.py -p=1 ./...
+        env:
+          GOWORK: 'off'
+      - if: runner.os != 'Windows'
+        run: python tests/run_go_tests.py ./...
         env:
           GOWORK: 'off'
       - run: go vet ./...
