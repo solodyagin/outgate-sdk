@@ -36,3 +36,27 @@ Error.Error() RoundTripper содержит только безопасный co
 Поддерживаются обычные фоновые и [пользовательские calls](user.md) с ограниченным RS256 issuer JWT профилем. JWKS loader, входящий user middleware, inherited hop context и WebSocket Upgrade/Hijacker остаются в работе. NewServiceRequest/discovery/cache invalidation реализованы отдельно. User/Outgate/Tunnel headers, supplied signatures и Upgrade отклоняются; локальный user context не превращается в подтверждённые claims. Request trailers и явный TransferEncoding пока не принимаются. Этот шаг не завершает весь контракт прикладного SDK.
 
 Проверки используют отдельные actual mTLS HTTPS и QUIC listeners с synthetic admission: проверка HMAC по actual wire URI, immutable headers/key snapshots, streaming upload/response, TLS rejection, readiness/origin/header guards, отсутствие redirects/replay GET/POST, quota/cancellation/idle/Close/revoke/security deadline и смена certificate/grant поколения при сохранении старого accepted stream. Это client integration tests, не production gateway admission/replay acceptance.
+
+## Отзывы исходящих credentials
+
+Для production mTLS явно задайте `ServiceHTTPConfig.CheckCredential` равным
+`store.CheckCredentialFreshness` из [CredentialSQLite](../revocation/credential-sqlite.md).
+Владелец приложения поддерживает актуальный источник до завершения клиента.
+Фильтр должен охватывать собственный service и разрешённых получателей.
+Без callback прежний API не проверяет локальный список отзывов. В development
+задание callback отклоняется.
+
+До сети и при продлении SDK проверяет SHA-256 SPKI и serial принятого клиентского
+сертификата, публичный grant ID, отзыв целевого service и для подписанных
+запросов ID ключа HMAC отправителя. Discovery GET не использует HMAC.
+Каждая проверка в SQLite учитывает также отзыв всего service владельца.
+Неизвестный владелец, ошибка или срок вне интервала (now, now+5s] закрывают вызов.
+Смена поколения не подменяет credentials активного потока.
+
+Проверки идут последовательно с интервалом до 1s и бюджетом до 2s на раунд.
+Продление ограничено исходным сроком certificate/grant, security deadline
+и контекстом вызова. Отмена транспорта не ждёт зависшего callback. До его
+фактического возврата сохраняются квота вызова и ожидание завершения клиента.
+Проверка отзывов дополняет Ready, проверку TLS и политику шлюза. Она не определяет
+владельца TLS-сертификата шлюза по URL и не подтверждает актуальность grant,
+политики или ключа подписи.

@@ -17,7 +17,9 @@ import (
 
 	"github.com/solodyagin/outgate-sdk/delivery"
 	"github.com/solodyagin/outgate-sdk/httpsig"
+	"github.com/solodyagin/outgate-sdk/internal/lease"
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
+	"github.com/solodyagin/outgate-sdk/revocation"
 	"github.com/solodyagin/outgate-sdk/sessionstate"
 )
 
@@ -31,6 +33,9 @@ type HMACKey struct {
 // ServerRoots is explicit service-listener trust, separate from tunnel trust.
 // Discovery uses a separate bounded authenticated GET; user delegation and WebSocket upgrades are not supported yet.
 type ServiceHTTPConfig struct {
+	// CheckCredential enables production caller credential and target service
+	// checks. Bind CredentialSQLite.CheckCredentialFreshness, not a context-capped lease.
+	CheckCredential                                                          func(context.Context, revocation.CredentialEntry) (time.Time, error)
 	ServerRoots                                                              *x509.CertPool
 	SigningKey                                                               HMACKey
 	MaxConcurrent                                                            int
@@ -65,7 +70,7 @@ func newServiceHTTP(config *ServiceHTTPConfig, quic *QUICConfig) (*serviceHTTPSt
 		return nil, nil
 	}
 	bad := func() (*serviceHTTPState, error) { return nil, &Error{Code: InvalidConfig} }
-	if quic == nil || !serviceID(quic.Register.ServiceID) || config.ServerRoots == nil || len(config.ServerRoots.Subjects()) == 0 || len(config.SigningKey.Secret) < 32 || len(config.SigningKey.Secret) > 4096 {
+	if quic == nil || quic.Development && config.CheckCredential != nil || !serviceID(quic.Register.ServiceID) || config.ServerRoots == nil || len(config.ServerRoots.Subjects()) == 0 || len(config.SigningKey.Secret) < 32 || len(config.SigningKey.Secret) > 4096 {
 		return bad()
 	}
 	c := *config
@@ -288,6 +293,11 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 			return nil, &Error{Code: InvalidRequest}
 		}
 	}
+	if config.CheckCredential != nil {
+		if err := call.bindCredentials(certificate.Leaf, grantID, target, t.discovery, deadline); err != nil {
+			return nil, err
+		}
+	}
 	clone := req.Clone(call.ctx)
 	clone.Method = method
 	clone.Header = make(http.Header, len(headers)+2)
@@ -318,7 +328,7 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	if !ready {
 		return nil, ErrClientNotReady
 	}
-	if call.ctx.Err() != nil {
+	if call.ctx.Err() != nil || call.credentials != nil && !call.credentials.Valid() {
 		return nil, &Error{Code: SecurityFailure, cause: call.ctx.Err()}
 	}
 	if clone.Body != nil && clone.Body != http.NoBody {
@@ -417,12 +427,14 @@ func serviceRequestHeaders(req *http.Request, origin string) ([]v1.Header, error
 }
 
 type serviceHTTPCall struct {
-	owner    *serviceHTTPState
-	ctx      context.Context
-	cancel   context.CancelFunc
-	once     sync.Once
-	timer    *time.Timer // protected by owner.mu
-	deadline time.Time
+	credentials *lease.Controller
+	checkerDone <-chan struct{}
+	owner       *serviceHTTPState
+	ctx         context.Context
+	cancel      context.CancelFunc
+	once        sync.Once
+	timer       *time.Timer // protected by owner.mu
+	deadline    time.Time
 }
 
 func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (*serviceHTTPCall, error) {
@@ -448,16 +460,29 @@ func (s *serviceHTTPState) acquire(parent context.Context, deadline time.Time) (
 func (call *serviceHTTPCall) finish() {
 	call.once.Do(func() {
 		call.cancel()
-		s := call.owner
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if call.timer != nil {
-			call.timer.Stop()
+		if call.checkerDone != nil {
+			select {
+			case <-call.checkerDone:
+			default:
+				// Do not block native body cancellation on a stuck checker.
+				// Keep the call charged until its actual owner exits.
+				go func() { <-call.checkerDone; call.release() }()
+				return
+			}
 		}
-		delete(s.active, call)
-		close(s.changed)
-		s.changed = make(chan struct{})
+		call.release()
 	})
+}
+func (call *serviceHTTPCall) release() {
+	s := call.owner
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if call.timer != nil {
+		call.timer.Stop()
+	}
+	delete(s.active, call)
+	close(s.changed)
+	s.changed = make(chan struct{})
 }
 func (s *serviceHTTPState) shorten(deadline time.Time) {
 	if s == nil || deadline.IsZero() {

@@ -35,7 +35,7 @@ func TestRenewalControllerBlockedProbeRetainsOwner(t *testing.T) {
 			t.Fatal(context.Cause(ctx))
 		}
 		closed := make(chan struct{})
-		go func() { r.close(); slot.release(); close(closed) }()
+		go func() { r.Close(); slot.release(); close(closed) }()
 		select {
 		case <-closed:
 			t.Fatal("checker ownership lost")
@@ -73,7 +73,7 @@ func TestRenewalControllerRejectsInvalidReplacement(t *testing.T) {
 				}
 				return time.Time{}, nil
 			})
-			defer r.close()
+			defer r.Close()
 			waitRenewal(t, ctx.Done())
 			if context.Cause(ctx) != ErrUnavailable {
 				t.Fatal(context.Cause(ctx))
@@ -96,7 +96,7 @@ func TestRenewalControllerExtendsAndStops(t *testing.T) {
 		}
 		return time.Now().Add(time.Second), nil
 	})
-	defer r.close()
+	defer r.Close()
 	waitRenewal(t, updated)
 	timer := time.NewTimer(time.Until(initial.Add(30 * time.Millisecond)))
 	defer timer.Stop()
@@ -106,7 +106,7 @@ func TestRenewalControllerExtendsAndStops(t *testing.T) {
 	case <-timer.C:
 	}
 	cancel(context.Canceled)
-	waitRenewal(t, r.done)
+	waitRenewal(t, r.Done())
 }
 
 func TestRenewalControllerRejectsInvalidInitialAuthority(t *testing.T) {
@@ -135,7 +135,7 @@ func TestRenewalControllerRejectsInvalidInitialAuthority(t *testing.T) {
 				check = nil
 			}
 			r := startRenewal(ctx, owner, initial, hard, cancel, check)
-			defer r.close()
+			defer r.Close()
 			waitRenewal(t, ctx.Done())
 		})
 	}

@@ -220,7 +220,7 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		defer expire(nil)
 		stopNative := watchNativeExpiry(ctx, native)
 		controller := startRenewal(ctx, slot, until, hard, expire, authority.Check)
-		defer controller.close()
+		defer controller.Close()
 		// Body cleanup runs first. Disarm native expiry before normal controller
 		// shutdown cancels authority, so successful responses can finish flushing.
 		defer stopNative()
