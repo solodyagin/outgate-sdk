@@ -35,20 +35,31 @@ func certificateTargets(owner string, leaf *x509.Certificate) ([]revocation.Cred
 }
 
 // Capture only public identifiers of the accepted generation.
-func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, grant, target string, discovery bool, hard time.Time) error {
-	caller := call.owner.caller
+func (call *serviceHTTPCall) bindCredentials(leaf *x509.Certificate, query ServiceHTTPAuthorityQuery, hard time.Time) error {
+	owner := call.owner
+	caller := owner.caller
 	targets, err := certificateTargets(caller, leaf)
 	if err != nil {
 		return err
 	}
 	targets = append(targets,
-		revocation.CredentialEntry{ServiceID: caller, Kind: "grant_id", Value: grant},
-		revocation.CredentialEntry{ServiceID: target, Kind: "service"},
+		revocation.CredentialEntry{ServiceID: caller, Kind: "grant_id", Value: query.GrantID},
+		revocation.CredentialEntry{ServiceID: query.Target, Kind: "service"},
 	)
-	if !discovery {
+	if !query.Discovery {
 		targets = append(targets, revocation.CredentialEntry{ServiceID: caller, Kind: "hmac_key_id", Value: call.owner.config.SigningKey.ID})
 	}
-	return call.local.start(call, targets, hard, leaf.NotAfter)
+	var check func(context.Context) (time.Time, error)
+	if owner.config.CheckAuthority != nil {
+		query.Caller, query.Instance, query.Version = caller, owner.instance, owner.version
+		query.Origin, query.GatewayOwner = owner.config.GatewayCredential.Origin, owner.config.GatewayCredential.Owner
+		query.CertificateSPKI, query.CertificateSerial = targets[0].Value, targets[1].Value
+		if !query.Discovery {
+			query.SigningKeyID = owner.config.SigningKey.ID
+		}
+		check = serviceHTTPAuthorityProbe(owner.config.CheckAuthority, query)
+	}
+	return call.local.start(call, targets, hard, leaf.NotAfter, check)
 }
 
 // VerifyConnection runs after normal TLS verification and before HTTP writes.
@@ -71,7 +82,7 @@ func (call *serviceHTTPCall) verifyGateway(state tls.ConnectionState, owner stri
 	call.peerBound = make(chan struct{})
 	defer close(call.peerBound)
 	call.peerMu.Unlock()
-	if err := call.peer.start(call, targets, hard, expiry); err != nil {
+	if err := call.peer.start(call, targets, hard, expiry, nil); err != nil {
 		return err
 	}
 	if !call.live() || !call.peer.controller.Valid() {
@@ -80,15 +91,29 @@ func (call *serviceHTTPCall) verifyGateway(state tls.ConnectionState, owner stri
 	return nil
 }
 
-func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.CredentialEntry, hard, expiry time.Time) error {
+func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.CredentialEntry, hard, expiry time.Time, authority func(context.Context) (time.Time, error)) error {
 	denied := &Error{Code: SecurityFailure}
 	if hard.IsZero() {
 		return denied
 	}
 	hard = earlierDeadline(hard, expiry)
-	probe, err := credentialProbe(call.owner.config.CheckCredential, targets, hard)
+	credentials, err := credentialProbe(call.owner.config.CheckCredential, targets, hard)
 	if err != nil {
 		return err
+	}
+	probe := credentials
+	if authority != nil {
+		probe = func(ctx context.Context) (time.Time, error) {
+			fresh, err := credentials(ctx)
+			if err != nil || ctx.Err() != nil || !time.Now().Before(fresh) {
+				return time.Time{}, denied
+			}
+			until, err := authority(ctx)
+			if err != nil {
+				return time.Time{}, denied
+			}
+			return earlierDeadline(fresh, until), nil
+		}
 	}
 	deadline := earlierDeadline(hard, time.Now().Add(2*time.Second))
 	ctx, cancel := context.WithDeadline(call.ctx, deadline)
@@ -113,6 +138,29 @@ func (guard *credentialGuard) start(call *serviceHTTPCall, targets []revocation.
 	guard.controller = lease.Start(call.ctx, time.Second, 2*time.Second, denied, initial, hard, func(error) { call.cancel() }, probe)
 	guard.done = guard.controller.Done()
 	return nil
+}
+
+// The guard calls this probe serially for one exchange, beginning at admission.
+func serviceHTTPAuthorityProbe(check func(context.Context, ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error), query ServiceHTTPAuthorityQuery) func(context.Context) (time.Time, error) {
+	denied := &Error{Code: SecurityFailure}
+	var hard time.Time
+	return func(ctx context.Context) (until time.Time, err error) {
+		defer func() {
+			if recover() != nil {
+				until, err = time.Time{}, denied
+			}
+		}()
+		result, err := check(ctx, query)
+		now := time.Now()
+		if err != nil || ctx.Err() != nil || !now.Before(result.HardUntil) || !now.Before(result.FreshUntil) || result.FreshUntil.After(now.Add(5*time.Second)) {
+			return time.Time{}, denied
+		}
+		hard = earlierDeadline(hard, result.HardUntil)
+		if !now.Before(hard) {
+			return time.Time{}, denied
+		}
+		return earlierDeadline(hard, result.FreshUntil), nil
+	}
 }
 
 func credentialProbe(check func(context.Context, revocation.CredentialEntry) (time.Time, error), targets []revocation.CredentialEntry, hard time.Time) (func(context.Context) (time.Time, error), error) {

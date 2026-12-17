@@ -155,7 +155,7 @@ func TestGatewayCredentialChainExpiry(t *testing.T) {
 	call, err := state.acquire(t.Context(), hard, 0, time.Time{})
 	must(t, err)
 	defer call.finish()
-	must(t, call.bindCredentials(local, "AAAAAAAAAAAAAAAAAAAAAA", "target-service", false, hard))
+	must(t, call.bindCredentials(local, ServiceHTTPAuthorityQuery{GrantID: "AAAAAAAAAAAAAAAAAAAAAA", Target: "target-service"}, hard))
 	if err := call.verifyGateway(tls.ConnectionState{PeerCertificates: []*x509.Certificate{server}}, "gateway-owner", hard); err == nil || checks.Load() != 0 {
 		t.Fatal("unverified leaf used")
 	}

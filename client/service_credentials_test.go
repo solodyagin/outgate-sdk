@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/solodyagin/outgate-sdk/revocation"
+	"github.com/solodyagin/outgate-sdk/sessionstate"
 )
 
 func TestOutgoingCredentialTargets(t *testing.T) {
@@ -214,6 +215,136 @@ func TestOutgoingCredentialDiscovery(t *testing.T) {
 	}
 }
 
+func TestServiceHTTPAuthorityNative(t *testing.T) {
+	e := dialEnv(t)
+	leaf, err := x509.ParseCertificate(e.snapshot.Certificate.Certificate[0])
+	must(t, err)
+	grant, _, _ := bytes.Cut(e.snapshot.Credential, []byte("."))
+	spki := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+	var allowed atomic.Bool
+	var discovery, dispatch atomic.Int32
+	ended := make(chan struct{})
+	server := serviceHTTPServer(t, e, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/outgate/discovery/services/target-service" {
+			discovery.Add(1)
+			verifyDiscoveryAuth(t, r)
+			writeDiscovery(w, 1, "/api/v1")
+			return
+		}
+		dispatch.Add(1)
+		verifyHTTPCall(t, e, r)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, ": open\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(ended)
+		panic(http.ErrAbortHandler)
+	}))
+	config := ServiceHTTPConfig{
+		ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey(),
+		GatewayCredential: &GatewayCredentialBinding{Origin: server.URL, Owner: "gateway-owner"},
+		CheckCredential: func(context.Context, revocation.CredentialEntry) (time.Time, error) {
+			return time.Now().Add(5 * time.Second), nil
+		},
+		CheckAuthority: func(_ context.Context, q ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error) {
+			want := ServiceHTTPAuthorityQuery{
+				Caller: e.config.Register.ServiceID, Instance: e.config.Register.InstanceID, Version: e.config.Register.Version,
+				Target: "target-service", Origin: server.URL, GatewayOwner: "gateway-owner", Method: http.MethodGet,
+				CertificateSPKI: hex.EncodeToString(spki[:]), CertificateSerial: leaf.SerialNumber.Text(16),
+				GrantID: string(grant), CredentialGeneration: e.snapshot.Generation,
+				Path: "/api/v1/feed", SigningKeyID: serviceHTTPKey().ID,
+			}
+			if q.Discovery {
+				want.Discovery, want.Path, want.SigningKeyID = true, "/outgate/discovery/services/target-service", ""
+			}
+			if q != want {
+				t.Error("unexpected authority query")
+				return ServiceHTTPAuthorityLease{}, errors.New("unexpected authority query")
+			}
+			if !q.Discovery && !allowed.Load() {
+				return ServiceHTTPAuthorityLease{}, errors.New("denied by authority")
+			}
+			return ServiceHTTPAuthorityLease{FreshUntil: time.Now().Add(4 * time.Second), HardUntil: leaf.NotAfter}, nil
+		},
+	}
+	for _, remove := range []func(*ServiceHTTPConfig){
+		func(cfg *ServiceHTTPConfig) { cfg.GatewayCredential = nil },
+		func(cfg *ServiceHTTPConfig) { cfg.CheckCredential = nil },
+	} {
+		incomplete := config
+		remove(&incomplete)
+		if _, err := newServiceHTTP(&incomplete, &e.config); !errors.Is(err, &Error{Code: InvalidConfig}) {
+			t.Fatal("accepted incomplete authority binding", err)
+		}
+	}
+	c, _ := readyServiceHTTP(t, e, config)
+	h, err := c.ServiceHTTPClient(server.URL)
+	must(t, err)
+	req, err := c.NewServiceRequest(t.Context(), server.URL, http.MethodGet, "target-service", "api", "/f%65ed?opaque=1", nil)
+	must(t, err)
+	if _, err = h.Do(req); !errors.Is(err, &Error{Code: SecurityFailure}) || discovery.Load() != 1 || dispatch.Load() != 0 {
+		t.Fatal("authority denial did not stop business dispatch", err)
+	}
+	allowed.Store(true)
+	resp, err := h.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	prefix := make([]byte, len(": open\n\n"))
+	_, err = io.ReadFull(resp.Body, prefix)
+	must(t, err)
+	readDone := make(chan error, 1)
+	go func() { _, readErr := io.Copy(io.Discard, resp.Body); readDone <- readErr }()
+	allowed.Store(false)
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("authority denial did not close the stream")
+	}
+	if await(t, readDone) == nil || dispatch.Load() != 1 {
+		t.Fatal("stream ended cleanly or was retried")
+	}
+	if c.Status().State != sessionstate.Ready {
+		t.Fatal("authority denial affected QUIC readiness")
+	}
+}
+
+func TestServiceHTTPAuthorityLease(t *testing.T) {
+	now := time.Now()
+	good := ServiceHTTPAuthorityLease{FreshUntil: now.Add(4 * time.Second), HardUntil: now.Add(10 * time.Second)}
+	for _, invalid := range []ServiceHTTPAuthorityLease{
+		{}, {FreshUntil: good.FreshUntil}, {HardUntil: good.HardUntil},
+		{FreshUntil: now.Add(time.Minute), HardUntil: good.HardUntil},
+		{FreshUntil: good.FreshUntil, HardUntil: now.Add(-time.Second)},
+	} {
+		probe := serviceHTTPAuthorityProbe(func(context.Context, ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error) {
+			return invalid, nil
+		}, ServiceHTTPAuthorityQuery{})
+		if _, err := probe(t.Context()); !errors.Is(err, &Error{Code: SecurityFailure}) {
+			t.Fatal("invalid authority lease accepted", err)
+		}
+	}
+	panics := serviceHTTPAuthorityProbe(func(context.Context, ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error) {
+		panic("internal authority failure")
+	}, ServiceHTTPAuthorityQuery{})
+	if _, err := panics(t.Context()); !errors.Is(err, &Error{Code: SecurityFailure}) {
+		t.Fatal("authority panic was not converted to a safe error", err)
+	}
+	result := good
+	initialHard := now.Add(time.Second)
+	result.HardUntil = initialHard
+	probe := serviceHTTPAuthorityProbe(func(context.Context, ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error) {
+		return result, nil
+	}, ServiceHTTPAuthorityQuery{})
+	for _, hard := range []time.Time{initialHard, good.HardUntil, initialHard.Add(-time.Millisecond), good.HardUntil} {
+		result.HardUntil = hard
+		initialHard = earlierDeadline(initialHard, hard)
+		until, err := probe(t.Context())
+		if err != nil || !until.Equal(initialHard) {
+			t.Fatal("authority hard deadline widened", err)
+		}
+	}
+}
+
 func TestOutgoingCredentialRenewalHardBound(t *testing.T) {
 	e := dialEnv(t)
 	leaf, err := x509.ParseCertificate(e.snapshot.Certificate.Certificate[0])
@@ -236,7 +367,7 @@ func TestOutgoingCredentialRenewalHardBound(t *testing.T) {
 	call, err := state.acquire(t.Context(), time.Time{}, 0, time.Time{})
 	must(t, err)
 	defer call.finish()
-	must(t, call.bindCredentials(leaf, string(grant), "target-service", false, hard))
+	must(t, call.bindCredentials(leaf, ServiceHTTPAuthorityQuery{GrantID: string(grant), Target: "target-service"}, hard))
 	select {
 	case <-call.ctx.Done():
 		t.Fatal("failed to extend healthy snapshot")

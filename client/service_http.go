@@ -42,6 +42,10 @@ type ServiceHTTPConfig struct {
 	// CheckCredential enables production caller credential and target service
 	// checks. Bind CredentialSQLite.CheckCredentialFreshness, not a context-capped lease.
 	CheckCredential func(context.Context, revocation.CredentialEntry) (time.Time, error)
+	// CheckAuthority checks current grant, policy, registration role and signing
+	// key authorization in one provider view. Requires GatewayCredential and
+	// CheckCredential. It is called before sending and during renewal.
+	CheckAuthority func(context.Context, ServiceHTTPAuthorityQuery) (ServiceHTTPAuthorityLease, error)
 	// GatewayCredential enables additional verified gateway certificate checks.
 	// Requires CheckCredential. Caller and gateway probes can run concurrently.
 	GatewayCredential                                                        *GatewayCredentialBinding
@@ -52,6 +56,26 @@ type ServiceHTTPConfig struct {
 	DiscoveryTimeout                                                         time.Duration
 	AttributeHeaders                                                         map[string]string
 	Delegation                                                               *DelegationConfig
+}
+
+// ServiceHTTPAuthorityQuery identifies the accepted caller and the operation
+// to authorize. Discovery has no SigningKeyID. Path is decoded once and omits
+// the query string. Delegated indicates a verified user assertion is in use.
+type ServiceHTTPAuthorityQuery struct {
+	Caller, Instance, Version, Target  string
+	Origin, GatewayOwner, Method, Path string
+	CertificateSPKI, CertificateSerial string
+	GrantID, SigningKeyID              string
+	CredentialGeneration               uint64
+	Discovery, Delegated               bool
+}
+
+// ServiceHTTPAuthorityLease distinguishes refreshable freshness from the hard
+// limit of the accepted authorization. Both times are absolute. The hard limit
+// can only shrink during an exchange. FreshUntil may be at most five seconds
+// ahead and must describe source freshness independent of the probe context.
+type ServiceHTTPAuthorityLease struct {
+	FreshUntil, HardUntil time.Time
 }
 
 type targetServiceKey struct{}
@@ -66,6 +90,8 @@ type serviceHTTPState struct {
 	mu             sync.Mutex
 	config         ServiceHTTPConfig
 	caller         string
+	instance       string
+	version        string
 	development    bool
 	active         map[*serviceHTTPCall]struct{}
 	changed        chan struct{}
@@ -83,6 +109,9 @@ func newServiceHTTP(config *ServiceHTTPConfig, quic *QUICConfig) (*serviceHTTPSt
 		return bad()
 	}
 	c := *config
+	if c.CheckAuthority != nil && c.GatewayCredential == nil {
+		return bad()
+	}
 	if c.GatewayCredential != nil {
 		binding := *c.GatewayCredential
 		origin, err := gatewayOrigin(binding.Origin)
@@ -143,7 +172,7 @@ func newServiceHTTP(config *ServiceHTTPConfig, quic *QUICConfig) (*serviceHTTPSt
 	}
 	c.ServerRoots = c.ServerRoots.Clone()
 	c.SigningKey.Secret = bytes.Clone(c.SigningKey.Secret)
-	return &serviceHTTPState{config: c, caller: quic.Register.ServiceID, development: quic.Development, active: make(map[*serviceHTTPCall]struct{}), changed: make(chan struct{}), attributeNames: names, userSlot: make(chan struct{}, 1)}, nil
+	return &serviceHTTPState{config: c, caller: quic.Register.ServiceID, instance: quic.Register.InstanceID, version: quic.Register.Version, development: quic.Development, active: make(map[*serviceHTTPCall]struct{}), changed: make(chan struct{}), attributeNames: names, userSlot: make(chan struct{}, 1)}, nil
 }
 
 func serviceID(s string) bool {
@@ -268,6 +297,7 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	}
 	epoch := c.renewal.httpEpoch
 	certificate, grantID := c.renewal.httpCertificate, c.renewal.httpGrantID
+	generation := c.renewal.generation
 	bearer := c.renewal.httpDiscoveryBearer
 	snapshot := c.service.Snapshot()
 	deadline := earlierDeadline(c.renewal.expiry, snapshot.HardDeadline)
@@ -283,6 +313,7 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 	}()
 	config := c.http.config
 	var signature httpsig.Headers
+	var delegated bool
 	method := req.Method
 	if method == "" {
 		method = "GET"
@@ -307,6 +338,8 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 		if userErr != nil {
 			return nil, userErr
 		}
+		// userHeaders has already verified any production assertion.
+		_, delegated = req.Context().Value(userAssertionKey{}).(userAssertion)
 		headers = append(headers, userFields...)
 		headers = append(headers, v1.Header{"x-outgate-caller-service", c.http.caller}, v1.Header{"x-outgate-target-service", target})
 		if !c.http.development {
@@ -324,7 +357,12 @@ func (t *serviceHTTPTransport) RoundTrip(req *http.Request) (response *http.Resp
 		}
 	}
 	if config.CheckCredential != nil {
-		if err := call.bindCredentials(certificate.Leaf, grantID, target, t.discovery, deadline); err != nil {
+		query := ServiceHTTPAuthorityQuery{Target: target, GrantID: grantID, Discovery: t.discovery,
+			CredentialGeneration: generation, Method: method, Path: req.URL.Path, Delegated: delegated}
+		if query.Path == "" {
+			query.Path = "/"
+		}
+		if err := call.bindCredentials(certificate.Leaf, query, deadline); err != nil {
 			return nil, err
 		}
 	}
