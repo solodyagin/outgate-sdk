@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net/http"
+	"time"
 
 	"github.com/solodyagin/outgate-sdk/delivery"
 	"github.com/solodyagin/outgate-sdk/httpsig"
@@ -34,6 +35,21 @@ func (c Config) sessionHandler(registration v1.Register) (http.Handler, error) {
 			return delivery.Key{}, delivery.Binding{}, delivery.ErrDelivery
 		}
 		return key, binding, nil
+	}
+	if config.Public != nil {
+		public := *config.Public
+		authorize := public.Authorize
+		public.Authorize = func(ctx context.Context, peer *tls.ConnectionState, meta httpsig.Request) (delivery.Binding, time.Time, error) {
+			binding, until, err := authorize(ctx, peer, meta)
+			if err != nil {
+				return delivery.Binding{}, time.Time{}, err
+			}
+			if binding.Target != registration.ServiceID || binding.Instance != registration.InstanceID || binding.Version != registration.Version || !mounts[binding.Prefix] {
+				return delivery.Binding{}, time.Time{}, delivery.ErrForbidden
+			}
+			return binding, until, nil
+		}
+		config.Public = &public
 	}
 	return delivery.NewHandler(config, c.Handler)
 }

@@ -138,3 +138,67 @@ func TestClientSignedRecipientAndInheritedHopOverQUIC(t *testing.T) {
 		t.Fatal("replay or exhausted hop reached outgoing server")
 	}
 }
+
+func TestClientMixedPublicBindingUsesExactRegistration(t *testing.T) {
+	e := dialEnv(t)
+	e.config.Register.PathMode = "preserve"
+	e.config.Register.RewriteMountHeaders = false
+	_, accepted := listen(t, e)
+	verifier, err := delivery.New(delivery.Config{Leg: httpsig.Gateway})
+	must(t, err)
+	var foreign atomic.Bool
+	var dispatches atomic.Int32
+	public := &delivery.PublicConfig{Authorize: func(_ context.Context, peer *tls.ConnectionState, meta httpsig.Request) (delivery.Binding, time.Time, error) {
+		if len(peer.VerifiedChains) == 0 || len(peer.PeerCertificates) == 0 || peer.PeerCertificates[0].SerialNumber.Int64() != 2 {
+			return delivery.Binding{}, time.Time{}, delivery.ErrForbidden
+		}
+		binding := delivery.Binding{Target: e.config.Register.ServiceID, Instance: e.config.Register.InstanceID, Version: e.config.Register.Version, Prefix: "/api/v2"}
+		if foreign.Load() {
+			binding.Instance = "foreign-instance"
+		}
+		return binding, time.Now().Add(time.Second), nil
+	}}
+	incoming := delivery.HandlerConfig{Verifier: verifier, NativeExpiry: true, ReplayStore: &testDeliveryReplay{}, ReplayNamespace: "mixed-test", Public: public,
+		Prepare: func(context.Context, *tls.ConnectionState, httpsig.Request) (delivery.Key, delivery.Binding, error) {
+			return delivery.Key{}, delivery.Binding{}, delivery.ErrForbidden
+		},
+		Authorize: func(context.Context, httpsig.Request, delivery.Verified) (time.Time, error) {
+			return time.Time{}, delivery.ErrForbidden
+		}}
+	c, err := New(Config{QUIC: &e.config, IncomingDelivery: &incoming, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := CallerServiceFromContext(r.Context()); ok {
+			t.Error("public request acquired a caller")
+		}
+		if _, _, ok := delivery.PublicFromContext(r.Context()); !ok {
+			t.Error("public authority missing")
+		}
+		dispatches.Add(1)
+		w.WriteHeader(204)
+	})})
+	must(t, err)
+	// The caller-owned config cannot replace authority after construction.
+	public.Authorize = nil
+	running := run(t, c, t.Context())
+	t.Cleanup(func() { c.Revoke(); _ = await(t, running) })
+	peer := await(t, accepted)
+	must(t, peer.err)
+	receive(t, peer.carrier, "status")
+	must(t, c.WaitReady(t.Context()))
+	gateway, err := quichttp.NewGateway(peer.carrier)
+	must(t, err)
+	t.Cleanup(func() { _ = gateway.Close() })
+	for _, want := range []int{204, 403} {
+		request, err := http.NewRequestWithContext(t.Context(), "GET", "https://public.example.test/api/v2/items", nil)
+		must(t, err)
+		response, err := gateway.RoundTrip(request)
+		must(t, err)
+		must(t, response.Body.Close())
+		if response.StatusCode != want {
+			t.Fatalf("got %d want %d", response.StatusCode, want)
+		}
+		foreign.Store(true)
+	}
+	if dispatches.Load() != 1 {
+		t.Fatal("wrong tuple reached handler")
+	}
+}

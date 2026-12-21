@@ -26,6 +26,10 @@ func NewManagedHandler(config HandlerConfig, next http.Handler) (*Handler, error
 	if err := validateHandler(config, next); err != nil {
 		return nil, err
 	}
+	if config.Public != nil {
+		public := *config.Public
+		config.Public = &public
+	}
 	idle := make(chan struct{})
 	close(idle)
 	return &Handler{config: config, next: next, idle: idle}, nil

@@ -41,6 +41,8 @@ func FromContext(ctx context.Context) (Verified, MountInfo, bool) {
 // They may return ErrDelivery, ErrForbidden, ErrRateLimited or ErrUnavailable.
 // Other callback failures are reported as unavailable, without exposing details.
 type HandlerConfig struct {
+	// Public is opt-in. Nil preserves signed-only behavior. NativeExpiry is required.
+	Public          *PublicConfig
 	Verifier        *Verifier
 	ReplayStore     httpsig.ReplayStore
 	ReplayNamespace string
@@ -80,6 +82,9 @@ func NewHandler(config HandlerConfig, next http.Handler) (http.Handler, error) {
 }
 
 func validateHandler(config HandlerConfig, next http.Handler) error {
+	if config.Public != nil && (config.Public.Authorize == nil || !config.NativeExpiry || config.StripPrefix) {
+		return ErrDelivery
+	}
 	if next == nil || config.Verifier == nil || config.Verifier.leg != httpsig.Gateway ||
 		config.Prepare == nil || config.Authorize == nil || config.ReplayStore == nil ||
 		!httpsig.ValidReplayNamespace(config.ReplayNamespace) {
@@ -93,6 +98,10 @@ func validateHandler(config HandlerConfig, next http.Handler) error {
 }
 
 func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.Handler, now func() time.Time) {
+	if c.Public != nil && !c.signedAttempt(r) {
+		c.servePublic(w, r, next, now)
+		return
+	}
 	if r.TLS == nil || r.TLS.Version < tls.VersionTLS13 || !r.TLS.HandshakeComplete || len(r.TLS.VerifiedChains) == 0 {
 		reject(w, ErrDelivery)
 		return
@@ -229,6 +238,7 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		defer stopNative()
 	}
 	mount := MountInfo{Prefix: binding.Prefix, OriginalRequestURI: metadata.RawURI}
+	ctx = context.WithValue(ctx, publicContextKey{}, struct{}{})
 	ctx = context.WithValue(ctx, deliveryContextKey{}, deliveryContext{verified: verified, mount: mount})
 	handlerRequest := r.Clone(ctx)
 	for name := range handlerRequest.Header {

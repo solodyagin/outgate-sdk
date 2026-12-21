@@ -155,3 +155,39 @@ reverse HTTP/3 проверяет те же scenarios и signed SSE дольше
 Этот вход обслуживает подписанные запросы. [`replay.SQLite`](../replay/README.md) подходит для `ReplayStore` после подготовки verifier namespace и recovery. Gateway service listener, PostgreSQL и источники актуализации отзывов остаются отдельной работой. Вызовы из browser listener, WSS, WebSocket и `BindUserSession` требуют отдельных адаптеров.
 
 Тесты используют actual HMAC/RS256 signatures для обоих legs: background/user, Unicode roles, semantically forged signed claims/headers, binding/strip/mount mismatch, exact attribute representation, config/result ownership и отдельный replay reserve. `FuzzDeliveryUserEquality` проверяет, что корректный HMAC не позволяет изменить user claims.
+
+## Один handler для внешних и подписанных запросов
+
+`HandlerConfig.Public` явно включает обычные внешние HTTP-запросы в том же
+`NewHandler`/`NewManagedHandler`, который обслуживает signed delivery. По умолчанию
+поле nil и поведение остаётся signed-only. Требуются `NativeExpiry=true` и
+preserve-монтирование; public Upgrade/CONNECT, trailers и renewable public streams
+пока не поддерживаются.
+
+`PublicConfig.Authorize(ctx, peer, metadata)` — отдельная обязательная authority.
+Она проверяет точный verified gateway, актуальную recipient session/grant,
+разрешение публичного маршрута и свежесть credential state. HTTP metadata остаются
+подсказками. Успех возвращает recipient Binding (target/instance/version/prefix,
+без Caller/GrantID) и lease не более 5 секунд. Конструктор не создаёт providers,
+не превращает TLS handshake в разрешение и не вызывает callback. Ключи, grant,
+policy, replay и ревокации подписанного пути сохраняют прежний контракт.
+
+Любой `Signature`, `Signature-Input`, `X-Outgate-*`, `X-User-*` или настроенный
+attribute header направляет запрос только в строгий signed middleware, включая
+пустые поля. Ошибка проверки никогда не повторяет запрос через public ветку.
+Public admission не резервирует signature nonce и не устанавливает signed user
+или caller. `PublicFromContext` возвращает отдельно авторизованные координаты;
+`FromContext` для такого запроса не подтверждает signed delivery. Прикладная
+аутентификация внешнего пользователя по-прежнему принадлежит приложению.
+
+Обе ветки используют исходный escaped URI без повторного decode. Public branch
+проверяет prefix/segment match, восстанавливает `X-Forwarded-Prefix` из authority
+и удаляет `X-Tunnel-*`. В SDK Client возвращённый tuple дополнительно сравнивается
+с точной регистрацией этой QUIC-сессии. Lease, certificate expiry и parent context
+ограничивают handler и native I/O; callbacks/body cleanup сохраняют ownership до
+actual return. Закройте transport и дождитесь `Shutdown` перед закрытием stores.
+
+Real reverse HTTP/3 tests покрывают обе ветки одного handler, HMAC/replay,
+частичный envelope без fallback, policy deny, invalid/expired public leases и
+foreign registration tuple. Их тестовые authority callbacks и RAM replay не
+являются приёмкой production providers или полного CLI deployment.
