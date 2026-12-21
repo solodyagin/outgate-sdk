@@ -1,6 +1,6 @@
 # Карта контекста SDK
 
-Начните с актуальной «Точки продолжения» в `../../project-notes/implementation-status.md`, если она доступна, и строки таблицы ниже. Сверяйте статус с кодом/Git. Исторические отчёты нужны только для конкретных проверок; README описывают API, а не доказательство production-готовности.
+Начните с актуальной «Точки продолжения» в [статусе gateway](https://github.com/solodyagin/outgate/blob/main/docs/implementation-status.md) (локально `../../outgate/docs/implementation-status.md` от каталога этой карты) и строки таблицы ниже. Сверяйте статус с кодом/Git. Исторические отчёты нужны только для конкретных проверок; README описывают API, а не доказательство production-готовности.
 
 Нормативные [ТЗ](https://github.com/solodyagin/outgate/blob/main/docs/requirements.md) и [protocol](https://github.com/solodyagin/outgate/blob/main/docs/protocol.md) принадлежат gateway. При соседнем checkout читайте локальные `../outgate/docs/requirements.md` и `../outgate/docs/protocol.md` от корня SDK; иначе используйте repository sources. Schema/fixtures SDK автономны: [происхождение snapshot](contract-snapshot.md). Карта не заменяет контракт.
 
