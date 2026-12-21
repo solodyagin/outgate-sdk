@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -28,6 +29,11 @@ func NewManagedHandler(config HandlerConfig, next http.Handler) (*Handler, error
 	}
 	if config.Public != nil {
 		public := *config.Public
+		if public.Session != nil {
+			session := *public.Session
+			session.Paths = slices.Clone(session.Paths)
+			public.Session = &session
+		}
 		config.Public = &public
 	}
 	idle := make(chan struct{})

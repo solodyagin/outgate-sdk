@@ -82,7 +82,7 @@ func NewHandler(config HandlerConfig, next http.Handler) (http.Handler, error) {
 }
 
 func validateHandler(config HandlerConfig, next http.Handler) error {
-	if config.Public != nil && (config.Public.Authorize == nil || !config.NativeExpiry || config.StripPrefix) {
+	if config.Public != nil && (config.Public.Authorize == nil || !config.NativeExpiry || config.StripPrefix || !config.Public.Session.valid()) {
 		return ErrDelivery
 	}
 	if next == nil || config.Verifier == nil || config.Verifier.leg != httpsig.Gateway ||
@@ -115,6 +115,13 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 	if err != nil {
 		reject(w, err)
 		return
+	}
+	if c.Public != nil && c.Public.Session != nil {
+		path, err := v1.DecodeRoutePath(metadata.RawURI)
+		if err != nil || c.Public.Session.matches(path) {
+			reject(w, ErrDelivery)
+			return
+		}
 	}
 	var slot *renewalReservation
 	if c.Renewal != nil {
@@ -239,6 +246,7 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 	}
 	mount := MountInfo{Prefix: binding.Prefix, OriginalRequestURI: metadata.RawURI}
 	ctx = context.WithValue(ctx, publicContextKey{}, struct{}{})
+	ctx = context.WithValue(ctx, publicSessionKey{}, struct{}{})
 	ctx = context.WithValue(ctx, deliveryContextKey{}, deliveryContext{verified: verified, mount: mount})
 	handlerRequest := r.Clone(ctx)
 	for name := range handlerRequest.Header {

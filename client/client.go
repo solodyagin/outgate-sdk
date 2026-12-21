@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -107,12 +108,17 @@ func New(config Config) (*Client, error) {
 			return nil, &Error{Code: InvalidConfig}
 		}
 		incoming := *config.IncomingDelivery
-		if incoming.Public != nil {
-			public := *incoming.Public
-			incoming.Public = &public
-		}
 		if _, err := delivery.NewHandler(incoming, config.Handler); err != nil {
 			return nil, &Error{Code: InvalidConfig, cause: err}
+		}
+		if incoming.Public != nil {
+			public := *incoming.Public
+			if public.Session != nil {
+				session := *public.Session
+				session.Paths = slices.Clone(session.Paths)
+				public.Session = &session
+			}
+			incoming.Public = &public
 		}
 		config.IncomingDelivery = &incoming
 	}

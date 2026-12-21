@@ -161,8 +161,9 @@ reverse HTTP/3 проверяет те же scenarios и signed SSE дольше
 `HandlerConfig.Public` явно включает обычные внешние HTTP-запросы в том же
 `NewHandler`/`NewManagedHandler`, который обслуживает signed delivery. По умолчанию
 поле nil и поведение остаётся signed-only. Требуются `NativeExpiry=true` и
-preserve-монтирование; public Upgrade/CONNECT, trailers и renewable public streams
-пока не поддерживаются.
+preserve-монтирование. Для защищённых SSE-маршрутов доступна явная
+[привязка публичной сессии](public-session.md). Upgrade/CONNECT и trailers
+отклоняются.
 
 `PublicConfig.Authorize(ctx, peer, metadata)` — отдельная обязательная authority.
 Она проверяет точный verified gateway, актуальную recipient session/grant,
@@ -174,7 +175,8 @@ policy, replay и ревокации подписанного пути сохр�
 
 Любой `Signature`, `Signature-Input`, `X-Outgate-*`, `X-User-*` или настроенный
 attribute header направляет запрос только в строгий signed middleware, включая
-пустые поля. Ошибка проверки никогда не повторяет запрос через public ветку.
+пустые поля. Конфигурация публичной SSE-сессии запрещает signed-доставку на
+зарезервированных путях. Ошибка проверки никогда не повторяет запрос через public ветку.
 Public admission не резервирует signature nonce и не устанавливает signed user
 или caller. `PublicFromContext` возвращает отдельно авторизованные координаты;
 `FromContext` для такого запроса не подтверждает signed delivery. Прикладная

@@ -17,9 +17,10 @@ import (
 // HTTP fields are untrusted hints. It must honor ctx and return the recipient
 // tuple (Caller/GrantID empty) and a fresh lease of at most five seconds.
 // It creates no signed caller or user identity and supplies no replay authority.
-// Public streaming renewal/Upgrade/strip mounts are not supported by this API.
+// Session optionally enables bounded user-session renewal for configured SSE paths.
 type PublicConfig struct {
 	Authorize func(context.Context, *tls.ConnectionState, httpsig.Request) (Binding, time.Time, error)
+	Session   *PublicSessionConfig
 }
 
 type publicContextKey struct{}
@@ -82,6 +83,24 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 		reject(w, ErrForbidden)
 		return
 	}
+	path, err := v1.DecodeRoutePath(meta.RawURI)
+	if err != nil {
+		reject(w, ErrDelivery)
+		return
+	}
+	var slot *renewalReservation
+	if c.Public.Session.matches(path) {
+		if r.Method != http.MethodGet || r.ContentLength > 0 || len(r.TransferEncoding) != 0 {
+			reject(w, ErrForbidden)
+			return
+		}
+		slot, err = c.Public.Session.Renewal.acquire()
+		if err != nil {
+			rejectPublicSessionCapacity(w, err)
+			return
+		}
+		defer slot.release()
+	}
 	native, ok := deadlineWriter(w)
 	if r.ProtoMajor > 2 {
 		_, reset := native.(interface{ AbortStream() })
@@ -92,16 +111,16 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	start := now()
-	admission, stop := context.WithDeadline(r.Context(), minTime(start.Add(5*time.Second), hard))
+	parent := context.WithValue(r.Context(), publicSessionKey{}, struct{}{})
+	admission, stop := context.WithDeadline(parent, minTime(start.Add(5*time.Second), hard))
 	defer stop()
 	binding, until, err := authorizePublic(c.Public, admission, r.TLS, meta)
 	if err != nil {
 		reject(w, err)
 		return
 	}
-	path, err := v1.DecodeRoutePath(meta.RawURI)
 	prefix, prefixErr := v1.NormalizePrefix(binding.Prefix)
-	if err != nil || prefixErr != nil || prefix != binding.Prefix || !v1.MatchesPrefix(prefix, path) || binding.Target == "" || binding.Instance == "" || binding.Version == "" || binding.Caller != "" || binding.GrantID != "" {
+	if prefixErr != nil || prefix != binding.Prefix || !v1.MatchesPrefix(prefix, path) || binding.Target == "" || binding.Instance == "" || binding.Version == "" || binding.Caller != "" || binding.GrantID != "" {
 		reject(w, ErrForbidden)
 		return
 	}
@@ -110,22 +129,15 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	until = minTime(until, hard)
+	if slot != nil {
+		c.servePublicSession(w, r, next, admission, native, meta, binding, slot, start, until, hard, now)
+		return
+	}
 	ctx, cancel := context.WithDeadline(admission, until)
 	defer cancel()
 	stopNative := watchNativeExpiry(ctx, native)
 	defer stopNative()
-	// Explicitly shadow any delivery context inherited from an internal caller.
-	// External traffic must never inherit an authenticated caller or user identity.
-	ctx = context.WithValue(ctx, deliveryContextKey{}, struct{}{})
-	ctx = context.WithValue(ctx, publicContextKey{}, publicContext{binding, MountInfo{Prefix: prefix, OriginalRequestURI: meta.RawURI}})
-	request := r.Clone(ctx)
-	request.Header.Set("X-Forwarded-Prefix", prefix)
-	for name := range request.Header {
-		lower := strings.ToLower(name)
-		if strings.HasPrefix(lower, "x-tunnel-") {
-			delete(request.Header, name)
-		}
-	}
+	request := publicRequest(r, ctx, binding)
 	if request.Body != nil && request.Body != http.NoBody {
 		body := ownBody(request.Body)
 		request.Body = body
@@ -136,4 +148,19 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	next.ServeHTTP(w, request)
+}
+
+func publicRequest(r *http.Request, ctx context.Context, binding Binding) *http.Request {
+	// External traffic must never inherit an authenticated delivery context.
+	ctx = context.WithValue(ctx, deliveryContextKey{}, struct{}{})
+	ctx = context.WithValue(ctx, publicSessionBindKey{}, struct{}{})
+	ctx = context.WithValue(ctx, publicContextKey{}, publicContext{binding, MountInfo{Prefix: binding.Prefix, OriginalRequestURI: r.RequestURI}})
+	request := r.Clone(ctx)
+	request.Header.Set("X-Forwarded-Prefix", binding.Prefix)
+	for name := range request.Header {
+		if strings.HasPrefix(strings.ToLower(name), "x-tunnel-") {
+			delete(request.Header, name)
+		}
+	}
+	return request
 }
