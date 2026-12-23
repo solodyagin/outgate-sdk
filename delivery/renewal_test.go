@@ -10,6 +10,7 @@ import (
 func TestRenewalOptions(t *testing.T) {
 	for _, options := range []RenewalOptions{
 		{}, {MaxActive: -1}, {MaxActive: 1000001},
+		{MaxActive: 1, MaxPerPublicSession: -1}, {MaxActive: 1, MaxPerPublicSession: 1000001},
 		{MaxActive: 1, Interval: -1}, {MaxActive: 1, Timeout: -1},
 		{MaxActive: 1, Interval: time.Second + 1},
 		{MaxActive: 1, Timeout: time.Second + 1},
@@ -27,7 +28,8 @@ func TestRenewalOptions(t *testing.T) {
 			t.Fatalf("valid options rejected: %+v, %v", options, err)
 		}
 		if options.Interval == 0 && pool.options.Interval != time.Second ||
-			options.Timeout == 0 && pool.options.Timeout != time.Second {
+			options.Timeout == 0 && pool.options.Timeout != time.Second ||
+			options.MaxPerPublicSession == 0 && pool.options.MaxPerPublicSession != 10 {
 			t.Fatal("incorrect defaults")
 		}
 		options.MaxActive = 0

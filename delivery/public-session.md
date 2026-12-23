@@ -26,7 +26,10 @@
 `authenticateBrowser` и `checkUser`:
 
 ```go
-pool, err := delivery.NewSecurityRenewal(delivery.RenewalOptions{MaxActive: 64})
+pool, err := delivery.NewSecurityRenewal(delivery.RenewalOptions{
+    MaxActive: 64,
+    MaxPerPublicSession: 10,
+})
 if err != nil {
     return err
 }
@@ -52,15 +55,20 @@ incoming.Public = &delivery.PublicConfig{
 Этот context содержит локально проверенную identity. Привязка не создаёт
 межсервисную подпись, caller или assertion для следующего сервиса.
 
-SDK резервирует место до аутентификации. Глобальный лимит задаётся пулом
-`SecurityRenewal` и действует до фактического завершения handler и observer.
+SDK резервирует место в `SecurityRenewal` до аутентификации. После проверки
+пользователя применяется `MaxPerPublicSession` по точной паре `issuer` и `sid`
+в том же пуле. По умолчанию разрешено до десяти потоков на пару. У JWT с
+разными `jti` одной сессии общий лимит. Исчерпание любого лимита возвращает
+`429` с `Retry-After: 1` до вызова прикладного обработчика. Оба слота остаются
+занятыми до завершения обработчика и очистки проверки допуска, даже если
+HTTP/3 stream уже сброшен.
 SDK перепроверяет исходный допуск и пользователя не реже раза в секунду.
 Абсолютный срок ограничен сроком peer certificate, сроком пользователя и
 15 минутами с начала admission. Отзыв, смена binding, сбой проверки или
 истечение срока отменяют context. На HTTP/3 SDK сбрасывает конкретный stream.
 Владелец сервиса сохраняет stores до завершения handlers и observers.
 
-Проверка SDK использует настоящий reverse HTTP/3, доверенный TLS, локальный
-durable recipient store и отдельные SSE-потоки на одном соединении. Интеграция
-прикладного browser JWT и SDK API в CLI стенда, приёмка WebSocket/Hijack и
-проверки per-session quotas выполняются отдельно.
+Проверка SDK использует настоящий reverse HTTP/3, доверенный TLS и локальное
+устойчивое хранилище отзывов. На одном соединении проверяются квота сессии,
+разные issuer с одинаковым sid, удержание слота после reset и его повторное
+использование после фактического завершения.

@@ -178,6 +178,10 @@ func (c HandlerConfig) servePublicSession(w http.ResponseWriter, r *http.Request
 		reject(w, ErrUnavailable)
 		return
 	}
+	if err := slot.bindPublicSession(id.Issuer, id.SessionID); err != nil {
+		rejectPublicSessionCapacity(w, err)
+		return
+	}
 	recheck := func(ctx context.Context) (time.Time, error) {
 		currentBinding, transportUntil, err := authorizePublic(c.Public, ctx, r.TLS, meta)
 		if err != nil || currentBinding != binding {

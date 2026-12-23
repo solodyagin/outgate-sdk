@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ import (
 func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 	const path = "/api/v2/events"
 	const issuer = "https://issuer.example"
+	const otherIssuer = "https://other-issuer.example"
 	const event = "data: alive\n\n"
 	e := dialEnv(t)
 	e.config.Register.PathMode = "preserve"
@@ -39,35 +41,55 @@ func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 	must(t, store.Apply(t.Context(), revocation.Update{Epoch: storeConfig.Epoch, Full: true, Cursor: 1,
 		ObservedAt: now, ValidUntil: now.Add(25 * time.Second)}))
 
-	pool, err := delivery.NewSecurityRenewal(delivery.RenewalOptions{MaxActive: 2, Interval: 100 * time.Millisecond, Timeout: 500 * time.Millisecond})
+	pool, err := delivery.NewSecurityRenewal(delivery.RenewalOptions{
+		MaxActive: 3, MaxPerPublicSession: 1, Interval: 100 * time.Millisecond, Timeout: 500 * time.Millisecond,
+	})
 	must(t, err)
 	verifier, err := delivery.New(delivery.Config{Leg: httpsig.Gateway})
 	must(t, err)
 	var dispatches, checked atomic.Int32
+	allowCleanup := make(chan struct{})
+	finishCleanup := sync.OnceFunc(func() { close(allowCleanup) })
+	defer finishCleanup()
 	session := &delivery.PublicSessionConfig{
 		Paths: []string{path}, Renewal: pool,
 		Authenticate: func(r *http.Request) error {
 			// Fixture authentication stands in for the application's verified JWT.
 			var sid string
+			identityIssuer := issuer
+			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok {
+				return delivery.ErrDelivery
+			}
 			lifetime := 15 * time.Second
-			switch r.Header.Get("Authorization") {
-			case "Bearer fixture-one":
+			switch token {
+			case "fixture-one", "fixture-one-new-token":
 				sid = "one"
-			case "Bearer fixture-two":
+			case "fixture-other-issuer":
+				sid = "one"
+				identityIssuer = otherIssuer
+			case "fixture-two":
 				sid = "two"
-			case "Bearer fixture-expiring":
+			case "fixture-expiring":
 				sid = "expiring"
-				lifetime = 300 * time.Millisecond
+				lifetime = 600 * time.Millisecond
+			case "fixture-replacement":
+				sid = "expiring"
 			default:
 				return delivery.ErrDelivery
 			}
 			return delivery.BindUserSession(r.Context(), delegation.Identity{
-				Issuer: issuer, Subject: "subject-" + sid, Actor: "browser", Target: storeConfig.ServiceID,
-				KeyID: "test-key", SessionID: sid, TokenID: "token-" + sid, ExpiresAt: time.Now().Add(lifetime),
+				Issuer: identityIssuer, Subject: "subject-" + sid, Actor: "browser", Target: storeConfig.ServiceID,
+				KeyID: "test-key", SessionID: sid, TokenID: token, ExpiresAt: time.Now().Add(lifetime),
 			})
 		},
 		CheckUser: func(ctx context.Context, id delegation.Identity) (time.Time, error) {
 			checked.Add(1)
+			if id.TokenID == "fixture-expiring" {
+				// Exercise the native JWT deadline without racing a SQLite
+				// commit against this fixture's sub-second expiry.
+				return id.ExpiresAt, nil
+			}
 			until, err := store.CheckUser(ctx, id)
 			if errors.Is(err, revocation.ErrRevoked) {
 				err = delivery.ErrForbidden
@@ -98,10 +120,13 @@ func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 		id, bound := delivery.PublicUserSession(r.Context())
 		_, _, external := delivery.PublicFromContext(r.Context())
 		_, signed := CallerServiceFromContext(r.Context())
-		if !bound || !external || signed || id.Issuer != issuer || id.SessionID == "" {
+		if !bound || !external || signed || (id.Issuer != issuer && id.Issuer != otherIssuer) || id.SessionID == "" {
 			t.Error("stream lost its browser session binding")
 			http.Error(w, "session required", http.StatusForbidden)
 			return
+		}
+		if id.TokenID == "fixture-expiring" {
+			defer func() { <-allowCleanup }()
 		}
 		dispatches.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -146,6 +171,7 @@ func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 		response, err := gateway.RoundTrip(r)
 		must(t, err)
 		if response.StatusCode != want {
+			response.Body.Close()
 			t.Fatalf("got %d want %d", response.StatusCode, want)
 		}
 		return response
@@ -156,9 +182,21 @@ func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 	must(t, request("fixture-one", "", io.LimitReader(strings.NewReader("unannounced"), 11), 403).Body.Close())
 	first := request("fixture-one", "", nil, 200)
 	defer first.Body.Close()
-	sibling := request("fixture-two", "", nil, 200)
+	limited := func(token string) {
+		t.Helper()
+		response := request(token, "", nil, http.StatusTooManyRequests)
+		defer response.Body.Close()
+		if response.Header.Get("Retry-After") != "1" {
+			t.Fatal("quota rejection did not advertise a retry interval")
+		}
+	}
+	limited("fixture-one-new-token")
+	sibling := request("fixture-other-issuer", "", nil, 200)
 	defer sibling.Body.Close()
-	must(t, request("fixture-two", "", nil, 429).Body.Close())
+	differentSession := request("fixture-two", "", nil, 200)
+	limited("fixture-replacement")
+	must(t, differentSession.Body.Close())
+	eventually(t, func() bool { return pool.Active() == 2 })
 
 	readEvent := func(stream *http.Response) {
 		t.Helper()
@@ -193,22 +231,27 @@ func TestPublicUserSessionRevocationOverReverseHTTP3(t *testing.T) {
 	expectReset(first)
 	readEvent(sibling)
 	must(t, request("fixture-one", "", nil, 403).Body.Close())
+	eventually(t, func() bool { return pool.Active() == 1 })
 	expiring := request("fixture-expiring", "", nil, 200)
 	defer expiring.Body.Close()
 	readEvent(expiring)
 	expectReset(expiring)
+	// The native stream has reset while its handler still owns cleanup.
+	// With spare global capacity, the same session must still receive 429.
+	limited("fixture-replacement")
+	finishCleanup()
+	eventually(t, func() bool { return pool.Active() == 1 })
+	replacement := request("fixture-replacement", "", nil, 200)
+	defer replacement.Body.Close()
+	readEvent(replacement)
 	readEvent(sibling)
 	if err := store.Apply(t.Context(), revocation.Update{Gap: true}); !errors.Is(err, revocation.ErrConfig) {
 		t.Fatalf("expected a full synchronization requirement, got %v", err)
 	}
 	expectReset(sibling)
-	for deadline := time.Now().Add(time.Second); pool.Active() > 0; {
-		if !time.Now().Before(deadline) {
-			t.Fatal("stream reservations survived native cleanup")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	if dispatches.Load() != 3 || checked.Load() <= 3 {
+	expectReset(replacement)
+	eventually(t, func() bool { return pool.Active() == 0 })
+	if dispatches.Load() != 5 || checked.Load() <= 5 {
 		t.Fatal("native requests were retried, dispatched without authority or never renewed")
 	}
 }

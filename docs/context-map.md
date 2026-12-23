@@ -21,7 +21,7 @@
 | JWT / исходящий user context | ТЗ 3.12, 3.14–3.15, 5.5.4, 5.6; protocol 9.2–9.3 | [delegation](../delegation/README.md), [user API](../client/user.md), `delegation` (JWT verifier и [fixed-HTTPS JWKS loader](../delegation/jwks.md) и [managed issuer runtime](../delegation/issuer.md)), `client/user.go`; `package ./delegation ./client` |
 | Recipient durable user revocations | ТЗ 5.5.4, 5.6; protocol 9 | [revocation](../revocation/README.md), `revocation` (durable SQLite и owned fixed-HTTPS Synchronizer), `delivery/runtime_authority.go`; `package ./revocation ./delivery` |
 | Incoming delivery binding | ТЗ 3.12, 3.14–3.16, 5.5.1–5.5.5; protocol 9 | [delivery](../delivery/README.md), `delivery/verifier.go`, тесты и вызываемые `httpsig`/`delegation`; `package ./delivery ./httpsig ./delegation` |
-| Публичные SSE и привязка пользователя | ТЗ 5.5.4, 8.5, 8.8, 10.8 | [Public session](../delivery/public-session.md), `delivery/public_session.go`, `client/public_session_test.go`; `package ./delivery ./client` |
+| Публичные SSE, привязка пользователя и квота сессии | ТЗ 5.5.4–5.5.5, 8.5, 8.8, 10.8 | [Public session](../delivery/public-session.md), `delivery/public_session.go`, `delivery/renewal.go`, `client/public_session_test.go`; `package ./delivery ./client` |
 | Dependencies / snapshot / платформы | ТЗ 2.3, 4.7, 5.4, 5.5.7, 10.3 | [dependencies](dependencies.md), [snapshot](contract-snapshot.md), `go.mod`, SBOM, CI; `full` и отдельный Windows compile |
 
 ## Порядок работы

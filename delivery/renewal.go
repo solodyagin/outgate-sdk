@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 )
@@ -10,8 +11,11 @@ import (
 // delivery renewal pool. Zero intervals select one second; explicit intervals
 // may only tighten that bound.
 type RenewalOptions struct {
-	MaxActive         int
-	Interval, Timeout time.Duration
+	MaxActive int
+	// MaxPerPublicSession bounds public streams for one verified issuer and sid
+	// within this pool. Zero selects 10. MaxActive still applies independently.
+	MaxPerPublicSession int
+	Interval, Timeout   time.Duration
 }
 
 // RenewalAuthority binds one exchange to trusted session/grant expiry and a
@@ -39,14 +43,20 @@ type RenewalAuthority struct {
 // NativeExpiry.
 // It starts no goroutines, timers or queues.
 type SecurityRenewal struct {
-	mu      sync.Mutex
-	options RenewalOptions
-	active  int
+	mu             sync.Mutex
+	options        RenewalOptions
+	active         int
+	publicSessions map[publicSessionID]int
 }
+
+type publicSessionID struct{ issuer, sid string }
 
 // NewSecurityRenewal creates an explicitly bounded pool. Invalid options fail
 // closed; MaxActive has no implicit default.
 func NewSecurityRenewal(options RenewalOptions) (*SecurityRenewal, error) {
+	if options.MaxPerPublicSession == 0 {
+		options.MaxPerPublicSession = 10
+	}
 	if options.Interval == 0 {
 		options.Interval = time.Second
 	}
@@ -54,11 +64,12 @@ func NewSecurityRenewal(options RenewalOptions) (*SecurityRenewal, error) {
 		options.Timeout = time.Second
 	}
 	if options.MaxActive < 1 || options.MaxActive > 1000000 ||
+		options.MaxPerPublicSession < 1 || options.MaxPerPublicSession > 1000000 ||
 		options.Interval <= 0 || options.Interval > time.Second ||
 		options.Timeout <= 0 || options.Timeout > time.Second {
 		return nil, ErrDelivery
 	}
-	return &SecurityRenewal{options: options}, nil
+	return &SecurityRenewal{options: options, publicSessions: make(map[publicSessionID]int)}, nil
 }
 
 // Active returns only the number of owned reservations, without identities.
@@ -90,8 +101,25 @@ func (p *SecurityRenewal) acquire() (*renewalReservation, error) {
 }
 
 type renewalReservation struct {
-	pool *SecurityRenewal
-	once sync.Once
+	pool          *SecurityRenewal
+	once          sync.Once
+	publicSession publicSessionID
+}
+
+// bindPublicSession is called once by the owning handler after authentication
+// and the initial user check. The existing reservation bounds the map size.
+func (r *renewalReservation) bindPublicSession(issuer, sid string) error {
+	p := r.pool
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	session := publicSessionID{issuer: issuer, sid: sid}
+	if p.publicSessions[session] >= p.options.MaxPerPublicSession {
+		return ErrRateLimited
+	}
+	// Avoid retaining larger authentication buffers through substring keys.
+	r.publicSession = publicSessionID{issuer: strings.Clone(issuer), sid: strings.Clone(sid)}
+	p.publicSessions[r.publicSession]++
+	return nil
 }
 
 func (r *renewalReservation) release() {
@@ -99,8 +127,15 @@ func (r *renewalReservation) release() {
 		return
 	}
 	r.once.Do(func() {
-		r.pool.mu.Lock()
-		r.pool.active--
-		r.pool.mu.Unlock()
+		p := r.pool
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.active--
+		if session := r.publicSession; session != (publicSessionID{}) {
+			p.publicSessions[session]--
+			if p.publicSessions[session] == 0 {
+				delete(p.publicSessions, session)
+			}
+		}
 	})
 }
