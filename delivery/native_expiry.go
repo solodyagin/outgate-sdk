@@ -31,18 +31,27 @@ func deadlineWriter(w http.ResponseWriter) (nativeDeadlines, bool) {
 // callback before returning prevents use of a ResponseWriter after its lifetime.
 // Close/read ownership remains with the handler, even if cancellation aborts I/O.
 func watchNativeExpiry(ctx context.Context, w nativeDeadlines) func() {
-	done := make(chan struct{})
-	expire := func() {
-		defer close(done)
+	return watchExpiry(ctx, func() {
 		if stream, ok := w.(interface{ AbortStream() }); ok {
 			stream.AbortStream()
 			return
 		}
-		past := time.Unix(1, 0)
-		_ = w.SetReadDeadline(past)
-		_ = w.SetWriteDeadline(past)
-	}
-	stop := context.AfterFunc(ctx, expire)
+		expireDeadlines(w)
+	})
+}
+
+func expireDeadlines(w nativeDeadlines) {
+	past := time.Unix(1, 0)
+	_ = w.SetReadDeadline(past)
+	_ = w.SetWriteDeadline(past)
+}
+
+func watchExpiry(ctx context.Context, expire func()) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		expire()
+	})
 	return func() {
 		if !stop() {
 			<-done

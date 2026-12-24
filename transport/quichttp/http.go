@@ -1,6 +1,5 @@
-// Package quichttp forwards ordinary streaming HTTP on a registered reverse
-// QUIC connection. It does not authorize requests or implement application
-// WebSocket CONNECT, routing, readiness, reconnect, or the public Client API.
+// Package quichttp forwards HTTP and WebSocket exchanges on a registered
+// reverse QUIC connection. Callers own routing, readiness and authorization.
 package quichttp
 
 import (
@@ -24,6 +23,9 @@ var (
 // pair slice. RFC field accounting includes 32 bytes per field. max_header_bytes
 // also covers pseudo fields and the transport request ID.
 func headerPairs(h http.Header, maximum, pseudoSize int) ([]v1.Header, error) {
+	if len(h) > 256 {
+		return nil, ErrRequest
+	}
 	size, count := pseudoSize, 0
 	for name, values := range h {
 		for _, value := range values {
@@ -50,6 +52,10 @@ func headerPairs(h http.Header, maximum, pseudoSize int) ([]v1.Header, error) {
 }
 
 func checkRequest(req *http.Request, limits v1.RegisterAckLimits, incoming bool) error {
+	return checkRequestMetadata(req, limits, incoming, false)
+}
+
+func checkRequestMetadata(req *http.Request, limits v1.RegisterAckLimits, incoming, websocket bool) error {
 	if req == nil || req.URL == nil || req.Method == "GET_0RTT" || req.Method == "HEAD_0RTT" ||
 		(!incoming && req.URL.Scheme != "https" || incoming && req.URL.Scheme != "") || req.URL.User != nil || req.URL.Fragment != "" || req.URL.RawFragment != "" || req.URL.Opaque != "" ||
 		req.URL.RawPath != "" && req.URL.RawPath != req.URL.EscapedPath() || len(req.Trailer) != 0 || req.ContentLength < -1 {
@@ -76,7 +82,13 @@ func checkRequest(req *http.Request, limits v1.RegisterAckLimits, incoming bool)
 	if err != nil {
 		return err
 	}
-	if v1.ValidateHTTPRequestMetadata(req.Method, host, uri, pairs) != nil {
+	if websocket {
+		if v1.ValidateWebSocketRequestMetadata(req.Method, host, uri, pairs) != nil ||
+			!v1.IsWebSocketUpgrade(pairs) || req.ContentLength != 0 || len(req.TransferEncoding) != 0 ||
+			(req.Body != nil && req.Body != http.NoBody) || incoming && (req.ProtoMajor != 1 || req.ProtoMinor != 1) {
+			return ErrRequest
+		}
+	} else if v1.ValidateHTTPRequestMetadata(req.Method, host, uri, pairs) != nil {
 		return ErrRequest
 	}
 	// net/http derives Content-Length from ContentLength. Reject a conflicting

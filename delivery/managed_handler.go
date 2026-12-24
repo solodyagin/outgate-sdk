@@ -32,6 +32,7 @@ func NewManagedHandler(config HandlerConfig, next http.Handler) (*Handler, error
 		if public.Session != nil {
 			session := *public.Session
 			session.Paths = slices.Clone(session.Paths)
+			session.WebSocketPaths = slices.Clone(session.WebSocketPaths)
 			public.Session = &session
 		}
 		config.Public = &public

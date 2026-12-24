@@ -1,10 +1,10 @@
-# Ordinary reverse HTTP/3
+# Reverse HTTP/3
 
 `quichttp` подключает обычный HTTP к уже зарегистрированному `quiccontrol.Carrier`. `NewGateway` создаёт single-session `http.RoundTripper`, `NewService` — reverse HTTP/3 server с `Serve`/`Close`. Направление сверяется с ролью carrier, а право подключить HTTP/3 выдаётся один раз через `ClaimHTTP3`. Listener/dialer, маршрутизация, readiness, авторизация и прикладной `client` находятся вне этого пакета. Успешный ack не разрешает автоматически направлять запросы.
 
 Gateway принимает request с абсолютным HTTPS URL, сохраняет прикладной Host и исходные escaped path/query. Входящие `x-tunnel-request-id` удаляются без учёта регистра; перед отправкой назначается новый монотонный positive u64. Service проверяет единственность/канонический формат и отсутствие reuse, удаляет ID до verifier/handler. Signed/user headers не создаются этим пакетом: переданный Handler должен включать настоящую authorization/signature middleware. Публичный request ID не является identity.
 
-Существующие metadata helpers `protocol/v1` проверяют ordinary HTTP fields без JSON carrier/serialization overhead. Дополнительно действуют согласованные URI/header/inflight limits; размер expanded HTTP/3 field section включает pseudo headers, transport ID и 32 bytes overhead на field. Header names и повторяемые значения сохраняют HTTP-семантику и порядок значений. Gzip negotiation/decompression отключены. Library `net/http` URL у принимающего handler остаётся origin-form. Request trailers пока отклоняются; CONNECT/application WebSocket/Hijacker ещё не реализованы.
+Существующие metadata helpers `protocol/v1` проверяют HTTP fields с учётом согласованных URI/header/inflight limits. Размер expanded HTTP/3 field section включает pseudo headers, transport ID и 32 bytes overhead на field. Header names и повторяемые значения сохраняют HTTP-семантику и порядок значений. Gzip negotiation/decompression отключены. `net/http` URL у принимающего handler остаётся origin-form. Request trailers отклоняются.
 
 Пакет использует напрямую `http3.ClientConn.RoundTrip`, не `http3.Transport.RoundTrip`: автоматического dial/retry/переназначения нет. Redirect возвращается вызывающему слою без перехода. `GetBody` и `Idempotency-Key` не разрешают повтор после reset или GOAWAY. Вызывающий код также не должен повторять уже начатый business request и не должен включать автоматические redirects/retries поверх adapter.
 
@@ -16,7 +16,13 @@ Session-long request IDs хранятся в отсортированных не
 
 Для negotiated minor-1 capability `quic_quiescent_fence` gateway `Pause()` навсегда останавливает выдачу IDs и возвращает frozen logical request-ID watermark. Lifecycle ждёт completion обоих направлений всех ранее принятых exchanges перед передачей fence на stream 0. `Service.Quiesce(ctx, watermark)` вызывается только после проверки capability/direction/command ledger: закрывает handler admission и ждёт actual handler cleanup. Поздний ранее не использованный ID ≤ watermark reset-ится H3_REQUEST_CANCELLED без verifier/handler и без закрытия connection; duplicate/invalid/более высокий ID остаётся protocol error. `Fence(watermark)` закрывает admission без ожидания, `Active()` сообщает число actual handlers; control driver может продолжать принимать встречные команды. Повторный fence не может увеличиваться; timeout Quiesce не открывает admission обратно. Владелец lifecycle ограничивает полный drain deadline и закрывает carrier при истечении.
 
-Stream reset изолирован от других запросов; потеря carrier/connection закрывает все операции. `transport/quicsession` интегрирует service-side sessionstate fences/readiness/expiry и actual cleanup; route selection и durable registration находятся вне SDK. `Service.Close` закрывает connection; handler обязан завершаться при отмене request context. Полноценная приёмка этапа 2, WebSocket и production security этим шагом не заявляются.
+Stream reset изолирован от других запросов. Потеря carrier/connection закрывает все операции. `transport/quicsession` интегрирует service-side sessionstate fences/readiness/expiry и actual cleanup. Route selection и durable registration находятся вне SDK.
+
+## Внутренний CONNECT для WebSocket
+
+Gateway вызывает `RoundTripWebSocketWithCompletion` после допуска маршрута. SDK выделяет ID и слот из того же пула, что и для обычного HTTP. CONNECT адресован только `outgate-app-channel.invalid:443`. Внутренний HTTP/3 статус 200 открывает канал, по которому передаётся HTTP/1.1 handshake приложения. SDK проверяет ответ 101, ключ подтверждения и согласованный subprotocol. Отказ приложения возвращается со своим статусом и потоковым телом.
+
+На стороне сервиса виртуальный `net.Conn` поверх QUIC stream обслуживает один запрос в `net/http.Server`. Обработчик получает `http.Hijacker` и TLS-состояние зарегистрированного peer. При ответе 101 тело ответа реализует `io.ReadWriteCloser` и `CloseWrite`. FIN закрывает одно направление. Отмена или отзыв защищённой сессии сбрасывает её stream. Сервис учитывает открытое соединение в drain после возврата прикладного обработчика. Публичный listener шлюза подключается к этому API отдельно.
 
 Из корня SDK:
 
@@ -35,7 +41,7 @@ transport и ждёт HTTP/3 cleanup, включая активные handlers. 
 всех уже допущенных handlers. Отмена ожидания не освобождает owners; повтор с
 новым context разрешён. Закрытый carrier сам по себе не доказывает cleanup.
 На Service запускается не более одной cleanup-задачи даже при concurrent/repeated
-Shutdown; timeout не создаёт replacement workers. Это ожидание handler execution, не асинхронных app Read/Close после его возврата.
+Shutdown. Для WebSocket ожидание охватывает прикладной обработчик и принадлежащий ему виртуальный канал.
 
 `Service` использует публичный quic-go `RawServerConn` для HTTP/3 parsing/framing,
 собственный accept loop и writer capability `AbortStream()`. Она reset-ит оба

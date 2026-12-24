@@ -88,25 +88,10 @@ func (g *Gateway) RoundTripWithCompletion(req *http.Request, completed func()) (
 	if err := checkRequest(forward, g.limits, false); err != nil {
 		return fail(err)
 	}
-	select {
-	case g.slots <- struct{}{}:
-	default:
-		return fail(ErrBusy)
+	id, err := g.admit()
+	if err != nil {
+		return fail(err)
 	}
-	g.idMu.Lock()
-	if g.paused {
-		g.idMu.Unlock()
-		<-g.slots
-		return fail(ErrQuiescing)
-	}
-	if g.next == math.MaxUint64 {
-		g.idMu.Unlock()
-		<-g.slots
-		return fail(ErrBusy)
-	}
-	g.next++
-	id := g.next
-	g.idMu.Unlock()
 	forward.Header.Set(requestIDHeader, strconv.FormatUint(id, 10))
 	ctx, cancel := context.WithCancel(req.Context())
 	stopConn := context.AfterFunc(g.client.Context(), cancel)
@@ -147,6 +132,26 @@ func (g *Gateway) RoundTripWithCompletion(req *http.Request, completed func()) (
 	response.Body = &responseBody{ReadCloser: response.Body, exchange: x}
 	response.Request = req
 	return response, nil
+}
+
+func (g *Gateway) admit() (uint64, error) {
+	select {
+	case g.slots <- struct{}{}:
+	default:
+		return 0, ErrBusy
+	}
+	g.idMu.Lock()
+	defer g.idMu.Unlock()
+	if g.paused {
+		<-g.slots
+		return 0, ErrQuiescing
+	}
+	if g.next == math.MaxUint64 {
+		<-g.slots
+		return 0, ErrBusy
+	}
+	g.next++
+	return g.next, nil
 }
 
 // Pause permanently stops logical ID allocation and native request admission.

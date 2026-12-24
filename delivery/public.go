@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 // HTTP fields are untrusted hints. It must honor ctx and return the recipient
 // tuple (Caller/GrantID empty) and a fresh lease of at most five seconds.
 // It creates no signed caller or user identity and supplies no replay authority.
-// Session optionally enables bounded user-session renewal for configured SSE paths.
+// Session optionally enables bounded user-session renewal for configured SSE and WebSocket paths.
 type PublicConfig struct {
 	Authorize func(context.Context, *tls.ConnectionState, httpsig.Request) (Binding, time.Time, error)
 	Session   *PublicSessionConfig
@@ -74,19 +75,32 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 		reject(w, err)
 		return
 	}
-	meta, err := requestMetadata(r)
+	path, err := v1.DecodeRoutePath(r.RequestURI)
+	if err != nil {
+		reject(w, ErrDelivery)
+		return
+	}
+	websocket := c.Public.Session != nil && slices.Contains(c.Public.Session.WebSocketPaths, path)
+	meta, err := requestMetadata(r, websocket)
 	if err != nil {
 		reject(w, err)
 		return
 	}
-	if r.Header.Get("Upgrade") != "" || r.Method == "CONNECT" || len(r.Trailer) != 0 || len(r.Header.Values("Trailer")) != 0 {
+	if len(r.Trailer) != 0 || len(r.Header.Values("Trailer")) != 0 {
 		reject(w, ErrForbidden)
 		return
 	}
-	path, err := v1.DecodeRoutePath(meta.RawURI)
-	if err != nil {
-		reject(w, ErrDelivery)
-		return
+	var hijacker http.Hijacker
+	if websocket {
+		if r.ProtoMajor != 1 || r.ProtoMinor != 1 || r.ContentLength != 0 || len(r.TransferEncoding) != 0 || !v1.IsWebSocketUpgrade(meta.Headers) {
+			reject(w, ErrForbidden)
+			return
+		}
+		hijacker = responseHijacker(w)
+		if hijacker == nil {
+			reject(w, ErrUnavailable)
+			return
+		}
 	}
 	var slot *renewalReservation
 	if c.Public.Session.matches(path) {
@@ -130,7 +144,7 @@ func (c HandlerConfig) servePublic(w http.ResponseWriter, r *http.Request, next 
 	}
 	until = minTime(until, hard)
 	if slot != nil {
-		c.servePublicSession(w, r, next, admission, native, meta, binding, slot, start, until, hard, now)
+		c.servePublicSession(w, r, next, admission, native, hijacker, meta, binding, slot, start, until, hard, now)
 		return
 	}
 	ctx, cancel := context.WithDeadline(admission, until)

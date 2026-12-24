@@ -54,13 +54,18 @@ func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, e
 	close(idle)
 	s := &Service{carrier: carrier, conn: conn, idle: idle, closeDone: make(chan struct{}), serveDone: make(chan struct{})}
 	s.server = &http3.Server{MaxHeaderBytes: limits.MaxHeaderBytes, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		websocket := req.Method == http.MethodConnect
+		if websocket && !isWebSocketConnect(req) {
+			http.Error(w, "invalid internal CONNECT", http.StatusBadRequest)
+			return
+		}
 		s.gate.Lock()
 		if s.closed {
 			s.gate.Unlock()
 			panic(http.ErrAbortHandler)
 		}
 		id, err := requestID(req.Header)
-		if err == nil {
+		if err == nil && !websocket {
 			err = checkRequest(req, limits, true)
 		}
 		if err == nil {
@@ -128,7 +133,12 @@ func NewService(carrier *quiccontrol.Carrier, handler http.Handler) (*Service, e
 		if !ok {
 			panic(http.ErrAbortHandler)
 		}
-		handler.ServeHTTP(&nativeWriter{ResponseWriter: w, stream: stream.(*quic.Stream)}, req)
+		native := &nativeWriter{ResponseWriter: w, stream: stream.(*quic.Stream)}
+		if websocket {
+			serveWebSocketConnect(native, req, handler, limits, s.conn.LocalAddr(), s.conn.RemoteAddr())
+			return
+		}
+		handler.ServeHTTP(native, req)
 	})}
 	return s, nil
 }

@@ -22,28 +22,33 @@ import (
 // BindUserSession before returning. CheckUser must verify the same authenticated
 // identity against authoritative revocation state. Both honor cancellation
 // and treat request data as read-only.
-// Paths select application SSE endpoints. Upgrade and CONNECT remain disallowed.
+// Paths selects SSE endpoints. WebSocketPaths selects separate HTTP/1.1 Upgrade
+// endpoints on a transport that supports http.Hijacker. Neither accepts CONNECT.
 type PublicSessionConfig struct {
-	Paths        []string
-	Renewal      *SecurityRenewal
-	Authenticate func(*http.Request) error
-	CheckUser    func(context.Context, delegation.Identity) (time.Time, error)
+	Paths          []string
+	WebSocketPaths []string
+	Renewal        *SecurityRenewal
+	Authenticate   func(*http.Request) error
+	CheckUser      func(context.Context, delegation.Identity) (time.Time, error)
 }
 
 func (c *PublicSessionConfig) valid() bool {
 	if c == nil {
 		return true
 	}
-	if c.Renewal == nil || c.Renewal.options.MaxActive == 0 || c.Authenticate == nil || c.CheckUser == nil || len(c.Paths) == 0 || len(c.Paths) > 32 {
+	count := len(c.Paths) + len(c.WebSocketPaths)
+	if c.Renewal == nil || c.Renewal.options.MaxActive == 0 || c.Authenticate == nil || c.CheckUser == nil || count == 0 || count > 32 {
 		return false
 	}
-	seen := make(map[string]bool, len(c.Paths))
-	for _, path := range c.Paths {
-		prefix, err := v1.NormalizePrefix(path)
-		if err != nil || prefix != path || seen[path] {
-			return false
+	seen := make(map[string]bool, count)
+	for _, paths := range [][]string{c.Paths, c.WebSocketPaths} {
+		for _, path := range paths {
+			prefix, err := v1.NormalizePrefix(path)
+			if err != nil || prefix != path || seen[path] {
+				return false
+			}
+			seen[path] = true
 		}
-		seen[path] = true
 	}
 	return true
 }
@@ -92,7 +97,7 @@ func validSessionText(value string, limit int) bool {
 	return value != "" && len(value) <= limit && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
-// PublicUserSession returns the identity of an admitted public SSE request.
+// PublicUserSession returns the identity of an admitted public SSE or WebSocket request.
 // A public user session does not convey a signed caller or delegation assertion.
 func PublicUserSession(ctx context.Context) (delegation.Identity, bool) {
 	id, ok := ctx.Value(publicSessionKey{}).(delegation.Identity)
@@ -123,7 +128,7 @@ func authenticateSession(c *PublicSessionConfig, req *http.Request, binding Bind
 }
 
 func (c HandlerConfig) servePublicSession(w http.ResponseWriter, r *http.Request, next http.Handler,
-	admission context.Context, native nativeDeadlines, meta httpsig.Request, binding Binding, slot *renewalReservation,
+	admission context.Context, native nativeDeadlines, hijacker http.Hijacker, meta httpsig.Request, binding Binding, slot *renewalReservation,
 	start, until, hard time.Time, now func() time.Time,
 ) {
 	cfg := c.Public.Session
@@ -201,24 +206,28 @@ func (c HandlerConfig) servePublicSession(w http.ResponseWriter, r *http.Request
 	defer stop()
 	ctx, cancel := context.WithCancelCause(exchange)
 	defer cancel(nil)
-	stopNative := watchNativeExpiry(ctx, native)
 	controller := startRenewal(ctx, slot, until, hard, cancel, recheck)
 	defer controller.Close()
-	defer stopNative()
 	if ctx.Err() != nil {
 		reject(w, ErrUnavailable)
 		return
 	}
 	ctx = context.WithValue(ctx, publicSessionKey{}, id)
 	request := publicRequest(r, ctx, binding)
-	// This boundary is for bodyless SSE. The transport retains its original
-	// body and owns cleanup. Neither authentication nor application reads it.
+	// The transport owns the original body. Authentication and the application
+	// receive only the bodyless request.
 	request.Body = http.NoBody
+	if hijacker != nil {
+		servePublicWebSocket(w, request, next, native, hijacker, controller.Valid, cancel)
+		return
+	}
+	stopNative := watchNativeExpiry(ctx, native)
+	defer stopNative()
 	next.ServeHTTP(w, request)
 }
 
 func (c *PublicSessionConfig) matches(path string) bool {
-	return c != nil && slices.Contains(c.Paths, path)
+	return c != nil && (slices.Contains(c.Paths, path) || slices.Contains(c.WebSocketPaths, path))
 }
 
 func rejectPublicSessionCapacity(w http.ResponseWriter, err error) {

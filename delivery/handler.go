@@ -111,7 +111,7 @@ func (c HandlerConfig) serve(w http.ResponseWriter, r *http.Request, next http.H
 		reject(w, err)
 		return
 	}
-	metadata, err := requestMetadata(r)
+	metadata, err := requestMetadata(r, false)
 	if err != nil {
 		reject(w, err)
 		return
@@ -294,7 +294,7 @@ func peerCertificateDeadline(state *tls.ConnectionState, now time.Time) (time.Ti
 	return until, nil
 }
 
-func requestMetadata(r *http.Request) (httpsig.Request, error) {
+func requestMetadata(r *http.Request, websocket bool) (httpsig.Request, error) {
 	u := r.URL
 	if u == nil || u.IsAbs() || u.Host != "" || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.RawFragment != "" || r.Method == "GET_0RTT" || r.Method == "HEAD_0RTT" ||
 		len(u.Path) > v1.MaxRawURIBytes || len(u.RawPath) > v1.MaxRawURIBytes || len(u.RawQuery) > v1.MaxRawURIBytes || len(r.RequestURI) > v1.MaxRawURIBytes ||
@@ -323,7 +323,11 @@ func requestMetadata(r *http.Request) (httpsig.Request, error) {
 			headers = append(headers, v1.Header{strings.ToLower(name), value})
 		}
 	}
-	if v1.ValidateHTTPRequestMetadata(r.Method, r.Host, r.RequestURI, headers) != nil {
+	validate := v1.ValidateHTTPRequestMetadata
+	if websocket {
+		validate = v1.ValidateWebSocketRequestMetadata
+	}
+	if validate(r.Method, r.Host, r.RequestURI, headers) != nil {
 		return httpsig.Request{}, ErrDelivery
 	}
 	return httpsig.Request{Method: r.Method, Scheme: "https", Authority: r.Host, RawURI: r.RequestURI, Headers: headers}, nil
