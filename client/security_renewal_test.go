@@ -1,13 +1,49 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
 	"time"
 
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
+	"github.com/solodyagin/outgate-sdk/sessionstate"
+	"github.com/solodyagin/outgate-sdk/transport/quiccontrol"
+	"github.com/solodyagin/outgate-sdk/transport/quicsession"
 )
+
+func TestSecurityRenewalDuringDrainKeepsOriginalDeadline(t *testing.T) {
+	s, g := pair(t, 1)
+	c, err := New(config(func(context.Context) (*quiccontrol.Carrier, quicsession.Options, error) {
+		return s, quicsession.Options{SecurityReady: true}, nil
+	}))
+	must(t, err)
+	defer c.Revoke()
+	running := run(t, c, t.Context())
+	must(t, c.WaitReady(t.Context()))
+
+	initial := time.Now().Add(500 * time.Millisecond)
+	must(t, c.BeginSecurityRenewal()(true, initial))
+	c.requestClose(time.Now().Add(1200 * time.Millisecond))
+	receive(t, g, "drain")
+	must(t, c.BeginSecurityRenewal()(true, time.Now().Add(4*time.Second)))
+	if status := c.Status(); !status.Connected || status.State != sessionstate.Draining {
+		t.Fatal("renewal reopened or disconnected the draining session", status)
+	}
+	select {
+	case <-g.Done():
+		t.Fatal("old security lease closed the draining carrier")
+	case <-time.After(time.Until(initial.Add(100 * time.Millisecond))):
+	}
+	await(t, g.Done())
+	if err := await(t, running); !errors.Is(err, &Error{Code: ShutdownTimeout}) {
+		t.Fatal("renewal changed the drain deadline", err)
+	}
+	if err := c.BeginSecurityRenewal()(true, time.Now().Add(time.Second)); !errors.Is(err, ErrClientClosed) {
+		t.Fatal("renewal reached a closed session", err)
+	}
+}
 
 func TestSecurityRenewalBoundToSession(t *testing.T) {
 	e := dialEnv(t)

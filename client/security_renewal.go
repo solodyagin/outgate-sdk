@@ -1,6 +1,11 @@
 package client
 
-import "time"
+import (
+	"errors"
+	"time"
+
+	"github.com/solodyagin/outgate-sdk/sessionstate"
+)
 
 // BeginSecurityRenewal captures the current transport BEFORE an independent
 // security check. Invoke the returned function once with the verified result
@@ -8,6 +13,7 @@ import "time"
 // or one begun without an attached session returns ErrClientNotReady. Never
 // retry its result on a replacement transport. Call Revoke on authority failure.
 // SetSecurity remains a separate hard bound and invalidates outstanding checks.
+// During graceful close the same transport may renew until its drain deadline.
 func (c *Client) BeginSecurityRenewal() func(bool, time.Time) error {
 	c.mu.Lock()
 	c.securitySequence++
@@ -16,7 +22,7 @@ func (c *Client) BeginSecurityRenewal() func(bool, time.Time) error {
 	return func(ready bool, until time.Time) error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.finished || c.closing {
+		if c.finished || c.revoked || c.closing && (c.service == nil || !time.Now().Before(c.deadline)) {
 			return ErrClientClosed
 		}
 		if service == nil || service != c.service || seq != c.securitySequence {
@@ -24,6 +30,9 @@ func (c *Client) BeginSecurityRenewal() func(bool, time.Time) error {
 		}
 		c.securitySequence++
 		err := service.RenewSecurity(ready, until)
+		if c.closing && errors.Is(err, sessionstate.ErrState) {
+			return ErrClientClosed
+		}
 		if c.http != nil {
 			c.http.renewSecurity(c.renewal.httpEpoch, ready && err == nil, until)
 		}

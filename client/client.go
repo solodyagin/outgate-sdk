@@ -632,7 +632,12 @@ func (c *Client) serve(service *quicsession.Service) (error, bool, bool) {
 			if revoked {
 				return &Error{Code: SecurityFailure, cause: sessionstate.ErrSecurity}, wasReady, false
 			}
-			if closing && !time.Now().Before(deadline) {
+			if err != nil {
+				if failure, _ := classify(err); failure.Code == SecurityFailure {
+					return failure, wasReady, false
+				}
+			}
+			if closing && (!time.Now().Before(deadline) || errors.Is(err, sessionstate.ErrTimeout)) {
 				return &Error{Code: ShutdownTimeout, cause: context.DeadlineExceeded}, wasReady, false
 			}
 			if err == nil {

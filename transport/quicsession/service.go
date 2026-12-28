@@ -476,7 +476,9 @@ func (s *Service) nextLocked() any {
 			s.stopLocked(err, false, false)
 			return nil
 		}
-		message = v1.Drain{Type: "drain", CommandID: id, DeadlineMS: remaining(snapshot.Deadline), Code: "shutdown"}
+		// The wire deadline is fixed once sent. Local authority still expires
+		// independently, but its renewable lease must not shorten peer drain.
+		message = v1.Drain{Type: "drain", CommandID: id, DeadlineMS: remaining(snapshot.HardDeadline), Code: "shutdown"}
 		s.localDrain = false
 	case len(s.pending) != 0 && snapshot.NativeActive == 0 && s.http.Active() == 0:
 		message = s.pending[0]
@@ -488,7 +490,7 @@ func (s *Service) nextLocked() any {
 			s.stopLocked(err, false, false)
 			return nil
 		}
-		message = v1.Unregister{Type: "unregister", CommandID: id, DeadlineMS: remaining(snapshot.Deadline), Code: "shutdown"}
+		message = v1.Unregister{Type: "unregister", CommandID: id, DeadlineMS: remaining(snapshot.HardDeadline), Code: "shutdown"}
 	case snapshot.StatusDue:
 		code := "initializing"
 		if snapshot.LocalReady {
