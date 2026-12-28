@@ -261,6 +261,18 @@ func (s *State) Apply(from Role, message any, now time.Time) (Effect, error) {
 			s.lastCancel[from] = uint64(m.CancelID)
 			return Effect{Ack: &v1.CancelAck{Type: "cancel_ack", StreamID: m.StreamID, CancelID: m.CancelID, Scope: m.Scope}, StatelessAck: true}, nil
 		}
+		if m, yes := message.(v1.WindowUpdate); yes && from != s.config.Local && id > 0 && id <= s.opened &&
+			m.Validate() == nil && s.controlFits(m) && m.Credit <= v1.U64(s.config.Limits.InitialWindowBytes) {
+			// The peer can consume the final chunk before seeing our end.
+			// Once released, an in-flight grant never restores state or credit.
+			dir, valid := httpDirection(m.Direction)
+			if !valid {
+				dir, valid = (stream{phase: byteChannel}).direction(m.Direction)
+			}
+			if valid && from != Role(dir) {
+				return Effect{Discard: true}, nil
+			}
+		}
 		if _, yes := message.(v1.Cancel); yes && from == s.config.Local && id > 0 && id <= s.opened {
 			return Effect{}, ErrClosed
 		}
@@ -323,6 +335,15 @@ func (s *State) Apply(from Role, message any, now time.Time) (Effect, error) {
 		}
 		b := &st.bodies[dir]
 		n := uint64(m.Credit)
+		if b.ended && from != s.config.Local && !b.blocked && !b.cancelling &&
+			(b.granted && n <= b.renewable || !b.granted && n <= uint64(s.config.Limits.InitialWindowBytes)) {
+			if b.granted {
+				b.renewable -= n
+			}
+			b.granted = true
+			s.streams[id] = st
+			return Effect{Discard: true}, nil
+		}
 		inflightGrant := b.cancelling && from != s.config.Local && !b.peerStopped && !b.acked
 		if b.ended || (b.blocked || b.cancelling) && !inflightGrant || n > math.MaxUint64-b.credit {
 			return s.fail(from, ErrProtocol)

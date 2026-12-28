@@ -63,7 +63,8 @@ func Fixtures(t *testing.T, production bool) (v1.Register, v1.RegisterAck) {
 	return reg, ack
 }
 
-func Pair(t *testing.T, mutual bool, alpn string) (*quic.Conn, *quic.Conn) {
+// TLS returns test-only TLS configurations for a loopback client and server.
+func TLS(t *testing.T, mutual bool, alpn string) (client, server *tls.Config) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(t, err)
@@ -84,6 +85,12 @@ func Pair(t *testing.T, mutual bool, alpn string) (*quic.Conn, *quic.Conn) {
 		serverTLS.ClientCAs = roots
 		clientTLS.Certificates = []tls.Certificate{certificate}
 	}
+	return clientTLS, serverTLS
+}
+
+func Pair(t *testing.T, mutual bool, alpn string) (*quic.Conn, *quic.Conn) {
+	t.Helper()
+	clientTLS, serverTLS := TLS(t, mutual, alpn)
 	// Small native stream windows exercise write backpressure without large data.
 	config := &quic.Config{MaxIdleTimeout: 45 * time.Second, KeepAlivePeriod: 15 * time.Second,
 		InitialStreamReceiveWindow: 32 * 1024, MaxStreamReceiveWindow: 32 * 1024}

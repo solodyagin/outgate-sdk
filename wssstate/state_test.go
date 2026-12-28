@@ -365,10 +365,10 @@ func TestProtocolRejections(t *testing.T) {
 			apply(t, s, Gateway, request(1, 0))
 			apply(t, s, Gateway, v1.RequestEnd{Type: "request_end", StreamID: 1})
 		}, Gateway, chunk(1, v1.RequestBody, 1)},
-		{"credit after end", func(s *State) {
+		{"oversized credit after end", func(s *State) {
 			apply(t, s, Gateway, request(1, 0))
 			apply(t, s, Gateway, v1.RequestEnd{Type: "request_end", StreamID: 1})
-		}, Service, window(1, "request_body", 1)},
+		}, Service, window(1, "request_body", 65537)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -541,4 +541,21 @@ func TestPrepaidStateCapacity(t *testing.T) {
 	if before != s.Stats() {
 		t.Fatal("failed reservation mutated state")
 	}
+}
+
+func TestWindowUpdateCrossesEnd(t *testing.T) {
+	s := machine(t, Gateway)
+	apply(t, s, Gateway, request(1, 8))
+	apply(t, s, Service, window(1, "request_body", 8))
+	apply(t, s, Gateway, chunk(1, v1.RequestBody, 5))
+	apply(t, s, Gateway, v1.RequestEnd{Type: "request_end", StreamID: 1, BytesSent: 5})
+	if e := apply(t, s, Service, window(1, "request_body", 2)); !e.Discard {
+		t.Fatal("grant crossing request end was delivered")
+	}
+	apply(t, s, Service, response(1))
+	apply(t, s, Service, v1.ResponseEnd{Type: "response_end", StreamID: 1})
+	if e := apply(t, s, Service, window(1, "request_body", 3)); !e.Discard || s.Stats().Active != 0 {
+		t.Fatal("grant crossing stream release restored resources")
+	}
+	wantError(t, s, Service, window(2, "request_body", 1), ErrProtocol)
 }
