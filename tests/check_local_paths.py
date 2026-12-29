@@ -22,6 +22,16 @@ HOME_PATH = re.compile(
 PLACEHOLDER = re.compile(r"(?:<[^<>]+>|\$?\{[^{}]+\}|\$[A-Z_][A-Z_0-9]*|%[A-Z_][A-Z_0-9]*%)\Z")
 
 
+# These upstream HTTP examples resemble macOS home directories. Keep
+# checking other paths, including on the same line and in the same files.
+ROUTE_EXAMPLES = {
+    ".agents/skills/golang-observability/references/metrics.md",
+    ".agents/skills/golang-observability/evals/evals.json",
+    ".agents/skills/golang-security/evals/evals.json",
+}
+ROUTE = re.compile(rb"(?<![\w./\\:-])[/]users/(?::id|alice|bob|charlie)(?=[ ,`)]|\.\.\.)")
+
+
 def finding_lines(data):
     """Return line numbers only, never the matched private text."""
     if b"\0" in data:
@@ -51,6 +61,8 @@ def check_files(root, paths, output):
             print(f"{relative}: cannot read tracked file", file=output)
             failed = True
             continue
+        if Path(relative).as_posix() in ROUTE_EXAMPLES:
+            data = ROUTE.sub(b"<route>", data)
         for number in finding_lines(data):
             print(f"{relative}:{number}: personal home path; use a relative path or placeholder",
                   file=output)

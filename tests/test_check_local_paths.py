@@ -42,6 +42,21 @@ class LocalPathTests(unittest.TestCase):
         value = "https://example.org/home/alice then /home/" + "bob/private"
         self.assertEqual(finding_lines(value.encode()), [1])
 
+    def test_skill_http_examples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            name = ".agents/skills/golang-observability/references/metrics.md"
+            path = root / name
+            path.parent.mkdir(parents=True)
+            route = "/users/" + "alice"
+            example = route + ", /users/" + ":id (route)"
+            path.write_text(example, encoding="utf-8")
+            self.assertEqual(check_files(root, [name], io.StringIO()), 0)
+            self.assertEqual(finding_lines(example.encode()), [1])
+            for private in (route + "/project", "/Users/" + "alice ", "/home/" + "bob"):
+                path.write_text(example + " " + private, encoding="utf-8")
+                self.assertEqual(check_files(root, [name], io.StringIO()), 1)
+
     def test_binary(self):
         self.assertEqual(finding_lines(b"\0/home/" + b"alice/project"), [])
 

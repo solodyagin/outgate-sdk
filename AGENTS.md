@@ -13,3 +13,26 @@
 - Нормативные schema/fixtures принадлежат gateway repository. Локальные `docs/protocol.schema.json` и `tests/fixtures/protocol/v1/` — побайтовый snapshot (см. `docs/contract-snapshot.md`); тесты не требуют gateway checkout. Wire-изменения синхронно обновляют ТЗ, protocol/schema, golden fixtures и тесты обоих repositories. Не исправляйте fixtures ради прохождения реализации.
 - [Обязательные проверки и прямые команды](docs/checks.md): `python3 -B tests/check.py package ./delivery` — целевые; `contracts` — fixtures; `full` — полный локальный набор. Целевые проверки не заменяют итоговые; Windows compile, parser/fuzz и синхронизация snapshots выполняются отдельно по области изменения. В ответе достаточно области, результата и ограничений; полные логи оставляйте для диагностики. Не повторяйте успешные проверки без новых изменений или неразрешённой неопределённости.
 - Не создавайте обязательный go.work/локальные replace. Standard-library-only части проверяются без registry (`GOPROXY=off`). Для новых dependencies фиксируйте версии, проверяйте совместимость, безопасность, лицензии и SBOM.
+
+## Навыки Go
+
+Приоритет имеют ТЗ и протокол Outgate, затем архитектурные ограничения репозитория,
+локальные правила разработки и только затем [рекомендации Go](.agents/third-party/samber-cc-skills-golang/README.md).
+Читайте только нужные для задачи `.agents/skills/golang-<имя>/SKILL.md` и относящиеся к ней материалы.
+Ссылки на отсутствующие навыки — необязательные внешние рекомендации.
+
+| Задача | Имена после `golang-` |
+|---|---|
+| QUIC, WSS, WebSocket | concurrency, context, safety, security |
+| Авторизация, mTLS | security, error-handling, safety |
+| Graceful drain | concurrency, context, testing |
+| HTTP streaming | performance, benchmark, safety |
+| SQLite | database, context, error-handling |
+| Публикация SDK | dependency-management, continuous-integration |
+| Диагностика | troubleshooting, observability |
+| Рефакторинг | refactoring, code-style, testing |
+
+Сохраняйте production-first и fail-closed. Не ослабляйте TLS, mTLS, авторизацию и транспортные ограничения.
+После начала передачи бизнес-запроса запрещён повтор для любого метода.
+Не меняйте архитектуру и не добавляйте зависимости автоматически по рекомендациям навыков.
+Команды из примеров и шаблоны CI не запускайте автоматически.
