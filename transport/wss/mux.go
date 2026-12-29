@@ -51,11 +51,12 @@ func NewMux(carrier *Carrier, local sessionstate.Role, securityDeadline time.Tim
 }
 
 type stream struct {
-	mux  *Mux
-	id   uint64
-	ctx  context.Context
-	stop context.CancelFunc
-	wake chan struct{}
+	mux        *Mux
+	id         uint64
+	ctx        context.Context
+	stop       context.CancelFunc
+	stopUpload context.CancelFunc
+	wake       chan struct{}
 
 	inKind, outKind                 v1.ChunkKind
 	input                           bytes.Buffer
@@ -223,6 +224,9 @@ func (st *stream) apply(effect wssstate.Effect) {
 	}
 	if effect.StopScope == "all" || effect.StopScope == direction(st.outKind) {
 		st.outStopped = true
+		if st.stopUpload != nil {
+			st.stopUpload()
+		}
 	}
 	if st.inStopped && st.outStopped {
 		st.err = context.Canceled

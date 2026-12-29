@@ -31,7 +31,7 @@ func (m *Mux) tlsState() tls.ConnectionState {
 // 101 body implements io.ReadWriteCloser and CloseWrite.
 func (m *Mux) RoundTripWebSocket(req *http.Request) (*http.Response, error) {
 	uri, host, headers, err := m.requestMetadata(req)
-	if err != nil || (req.Body != nil && req.Body != http.NoBody) || req.ContentLength != 0 {
+	if err != nil || (req.Body != nil && req.Body != http.NoBody) || req.ContentLength != 0 || len(req.TransferEncoding) != 0 {
 		if req != nil && req.Body != nil {
 			_ = req.Body.Close()
 		}

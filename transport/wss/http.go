@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
@@ -54,7 +55,7 @@ func (m *Mux) requestMetadata(req *http.Request) (string, string, http.Header, e
 	if req == nil || req.URL == nil || req.URL.Scheme != "https" || req.URL.User != nil ||
 		req.URL.Opaque != "" || req.URL.Fragment != "" || req.URL.RawFragment != "" ||
 		(req.URL.RawPath != "" && req.URL.RawPath != req.URL.EscapedPath()) || len(req.Trailer) != 0 ||
-		len(req.TransferEncoding) != 0 || req.ContentLength < -1 {
+		req.ContentLength < -1 {
 		return "", "", nil, v1.ErrProtocol
 	}
 	limit := m.carrier.limits.MaxRawURIBytes
@@ -115,6 +116,12 @@ func (m *Mux) RoundTrip(req *http.Request) (response *http.Response, err error) 
 	if err != nil {
 		return nil, err
 	}
+	// net/http has already removed chunk framing from Body. WSS carries
+	// decoded bytes with a separate end frame, so no transfer coding goes on wire.
+	if codings := req.TransferEncoding; len(codings) != 0 &&
+		(len(codings) != 1 || !strings.EqualFold(codings[0], "chunked") || req.ContentLength != -1 || body == http.NoBody) {
+		return nil, v1.ErrProtocol
+	}
 	length := req.ContentLength
 	if body == http.NoBody {
 		length = 0
@@ -142,26 +149,46 @@ func (m *Mux) RoundTrip(req *http.Request) (response *http.Response, err error) 
 	if body == http.NoBody {
 		_ = st.CloseWrite()
 	} else {
-		go func() {
-			defer body.Close()
-			disarm := context.AfterFunc(st.ctx, func() { _ = body.Close() })
-			defer disarm()
-			if _, err := io.Copy(st, body); err != nil {
-				m.mu.Lock()
-				if !st.outStopped {
-					m.abort(st, "request_stream_error")
-				}
-				m.mu.Unlock()
-				return
-			}
-			_ = st.CloseWrite()
-		}()
+		st.startUpload(body)
 	}
 	response, err = st.readResponse(req)
 	if err != nil {
 		st.AbortStream()
 	}
 	return response, err
+}
+
+func (st *stream) startUpload(body io.ReadCloser) {
+	m := st.mux
+	m.mu.Lock()
+	ctx, stop := context.WithCancel(st.ctx)
+	st.stopUpload = stop
+	if st.outStopped {
+		stop()
+	}
+	m.mu.Unlock()
+
+	go func() {
+		closeBody := sync.OnceFunc(func() { _ = body.Close() })
+		disarm := context.AfterFunc(ctx, closeBody)
+		defer func() {
+			disarm()
+			stop()
+			closeBody()
+		}()
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := io.Copy(st, body); err != nil {
+			m.mu.Lock()
+			if !st.outStopped && ctx.Err() == nil {
+				m.abort(st, "request_stream_error")
+			}
+			m.mu.Unlock()
+			return
+		}
+		_ = st.CloseWrite()
+	}()
 }
 
 func (st *stream) readResponse(req *http.Request) (*http.Response, error) {
@@ -213,18 +240,22 @@ func (m *Mux) serveHTTP(st *stream, start v1.RequestStart) {
 	m.handler.ServeHTTP(writer, request)
 	writer.WriteHeader(http.StatusOK)
 	_ = st.CloseWrite()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.streams[st.id] == st && !st.inStopped && (!st.inEnded || st.input.Len() != 0) && length != 0 {
-		if err := m.stopRequest(st); err != nil && m.carrier.Err() == nil {
-			m.carrier.Abort()
-		}
+	if err := body.Close(); err != nil && m.carrier.Err() == nil {
+		m.carrier.Abort()
 	}
 }
 
 type requestBody struct{ *stream }
 
-func (requestBody) Close() error { return nil }
+func (b requestBody) Close() error {
+	m := b.mux
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if b.inEnded && b.input.Len() == 0 {
+		return nil
+	}
+	return m.stopRequest(b.stream)
+}
 
 type responseWriter struct {
 	st     *stream
