@@ -263,3 +263,47 @@ func TestApplicationTraffic(t *testing.T) {
 	}
 	must(t, conn.Close())
 }
+
+func TestDialReportsUpgradeRefusal(t *testing.T) {
+	for _, code := range []int{http.StatusSwitchingProtocols, http.StatusOK, http.StatusTemporaryRedirect,
+		http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			clientTLS, serverTLS := quictest.TLS(t, true, "http/1.1")
+			register, _ := quictest.Fixtures(t, true)
+			var attempts atomic.Int64
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				if r.URL.Path != "/tunnel" || r.Header.Get("Authorization") != "Bearer "+testCredential {
+					t.Error("unexpected upgrade request")
+				}
+				w.Header().Set("Location", "/must-not-follow")
+				w.Header().Set("X-Test-Detail", "fixture-private-detail")
+				w.WriteHeader(code)
+				if code != http.StatusSwitchingProtocols {
+					_, _ = io.WriteString(w, "fixture-private-detail")
+				}
+			}))
+			server.TLS = serverTLS
+			server.StartTLS()
+			defer server.Close()
+
+			endpoint := "wss:" + strings.TrimPrefix(server.URL, "https:")
+			carrier, err := Dial(t.Context(), endpoint, clientTLS, testCredential, register)
+			if carrier != nil {
+				_ = carrier.Close()
+				t.Fatal("refusal opened a carrier")
+			}
+			if !errors.Is(err, websocket.ErrBadHandshake) || strings.Contains(err.Error(), "fixture-private-detail") || attempts.Load() != 1 {
+				t.Fatalf("unexpected handshake result: %v, attempts=%d", err, attempts.Load())
+			}
+			var refused *UpgradeError
+			if code == http.StatusSwitchingProtocols {
+				if errors.As(err, &refused) {
+					t.Fatal("malformed 101 exposed as a valid HTTP refusal")
+				}
+			} else if !errors.As(err, &refused) || refused.StatusCode != code || refused.HTTPStatusCode() != code {
+				t.Fatalf("got %v, want HTTP status %d", err, code)
+			}
+		})
+	}
+}

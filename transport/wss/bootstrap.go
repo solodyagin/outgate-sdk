@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,8 +41,23 @@ type Rejection struct {
 
 func (r *Rejection) Error() string { return "WSS registration rejected: " + r.Nack.Code }
 
+// UpgradeError reports an HTTP refusal before WebSocket registration. It
+// retains only the status code, never response headers or body.
+type UpgradeError struct {
+	StatusCode int
+}
+
+func (e *UpgradeError) Error() string {
+	return "WSS upgrade rejected with HTTP status " + strconv.Itoa(e.StatusCode)
+}
+
+// HTTPStatusCode returns the HTTP status from the rejected Upgrade.
+func (e *UpgradeError) HTTPStatusCode() int { return e.StatusCode }
+func (e *UpgradeError) Unwrap() error       { return websocket.ErrBadHandshake }
+
 // Dial opens a production WSS tunnel using TLS 1.3 and an explicit client
 // certificate. The returned carrier belongs to the caller, independently of ctx.
+// An HTTP refusal returns UpgradeError; a register_nack returns Rejection.
 func Dial(ctx context.Context, endpoint string, config *tls.Config, credential string, register v1.Register) (*Carrier, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "wss" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || u.ForceQuery ||
@@ -61,8 +77,13 @@ func Dial(ctx context.Context, endpoint string, config *tls.Config, credential s
 	dialer := websocket.Dialer{TLSClientConfig: config, Subprotocols: []string{Subprotocol}, HandshakeTimeout: registerTimeout}
 	conn, response, err := dialer.DialContext(ctx, endpoint, http.Header{"Authorization": {"Bearer " + credential}})
 	if err != nil {
-		if response != nil && response.Body != nil {
-			_ = response.Body.Close()
+		if response != nil {
+			if response.Body != nil {
+				_ = response.Body.Close()
+			}
+			if errors.Is(err, websocket.ErrBadHandshake) && response.StatusCode >= http.StatusOK {
+				return nil, &UpgradeError{StatusCode: response.StatusCode}
+			}
 		}
 		return nil, err
 	}
