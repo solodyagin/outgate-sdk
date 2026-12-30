@@ -261,39 +261,93 @@ func TestServiceHTTPStreamingUploadAndResponse(t *testing.T) {
 	must(t, response.Body.Close())
 }
 
-func TestServiceHTTPNoRedirectAndNoBusinessReplay(t *testing.T) {
-	for _, method := range []string{"GET", "POST"} {
+func TestServiceHTTPNoRedirect(t *testing.T) {
+	e := dialEnv(t)
+	var hits atomic.Int32
+	server := serviceHTTPServer(t, e, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Location", "/next")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey()})
+	client, err := c.ServiceHTTPClient(server.URL)
+	must(t, err)
+	response, err := client.Do(httpRequest(t, http.MethodPost, server.URL+"/redirect", strings.NewReader("payload")))
+	must(t, err)
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusTemporaryRedirect || hits.Load() != 1 {
+		t.Fatal("followed redirect")
+	}
+}
+
+func TestServiceHTTPDoesNotReplaySignedRequestAfterLostResponse(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPost} {
 		t.Run(method, func(t *testing.T) {
 			e := dialEnv(t)
-			var hits atomic.Int32
+			var attempts atomic.Int32
+			var received atomic.Bool
+			const payload = "operation payload"
 			server := serviceHTTPServer(t, e, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				hits.Add(1)
-				if r.URL.Path == "/redirect" {
-					w.Header().Set("Location", "/next")
-					w.WriteHeader(307)
+				verifyHTTPCall(t, e, r)
+				if r.URL.Path == "/probe" {
+					w.WriteHeader(http.StatusNoContent)
 					return
 				}
-				conn, _, err := w.(http.Hijacker).Hijack()
-				if err == nil {
-					_ = conn.Close()
+				if attempts.Add(1) != 1 {
+					w.WriteHeader(http.StatusNoContent)
+					return
 				}
+				body, err := io.ReadAll(r.Body)
+				wantBody := ""
+				if method == http.MethodPost {
+					wantBody = payload
+				}
+				if err != nil || string(body) != wantBody || r.Method != method || r.RequestURI != "/operation?mode=commit" ||
+					(method == http.MethodPost && r.Header.Get("Idempotency-Key") != "application-key") {
+					t.Errorf("wrong signed operation: method=%s URI=%s body=%q error=%v", r.Method, r.RequestURI, body, err)
+				} else {
+					received.Store(true)
+				}
+				// Abort after the server has received the operation and before any response.
+				panic(http.ErrAbortHandler)
 			}))
 			c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey()})
 			client, err := c.ServiceHTTPClient(server.URL)
 			must(t, err)
-			response, err := client.Do(httpRequest(t, method, server.URL+"/redirect", strings.NewReader("payload")))
-			must(t, err)
-			if response.StatusCode != 307 || hits.Load() != 1 {
-				t.Fatal("followed redirect")
+			probe := func() {
+				t.Helper()
+				response, err := client.Do(httpRequest(t, http.MethodGet, server.URL+"/probe", nil))
+				must(t, err)
+				must(t, response.Body.Close())
+				if response.StatusCode != http.StatusNoContent {
+					t.Fatalf("probe status = %d, want 204", response.StatusCode)
+				}
 			}
-			_ = response.Body.Close()
-			req := httpRequest(t, method, server.URL+"/disconnect", strings.NewReader("payload"))
-			req.Header.Set("Idempotency-Key", "application-key")
-			if _, err := client.Do(req); err == nil {
-				t.Fatal("expected disconnect")
+			probe()
+
+			var body io.Reader
+			if method == http.MethodPost {
+				body = strings.NewReader(payload)
 			}
-			if hits.Load() != 2 {
-				t.Fatal("request replayed")
+			req := httpRequest(t, method, server.URL+"/operation?mode=commit", body)
+			if method == http.MethodPost {
+				req.Header.Set("Idempotency-Key", "application-key")
+				if req.GetBody == nil {
+					t.Fatal("POST fixture must be replayable by a standard HTTP transport")
+				}
+			}
+			response, err := client.Do(req)
+			if response != nil {
+				_ = response.Body.Close()
+				t.Fatalf("lost response unexpectedly returned HTTP %d", response.StatusCode)
+			}
+			var failure *Error
+			if !errors.As(err, &failure) || failure.Code != TransportFailure {
+				t.Fatalf("lost response error = %v, want TransportFailure", err)
+			}
+			probe()
+			if count := attempts.Load(); count != 1 || !received.Load() {
+				t.Fatalf("operation fully received = %v, handler entries = %d", received.Load(), count)
 			}
 		})
 	}
