@@ -77,6 +77,9 @@ func (m *Mux) requestMetadata(req *http.Request) (string, string, http.Header, e
 	return req.URL.RequestURI(), host, headers, nil
 }
 
+// ErrDrainingBeforeSend certifies that no part of the request was sent.
+var ErrDrainingBeforeSend = errors.New("outgate: WSS draining before request start")
+
 func (m *Mux) open(ctx context.Context, isWS bool, frame func(v1.U64) any) (*stream, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -86,7 +89,11 @@ func (m *Mux) open(ctx context.Context, isWS bool, frame func(v1.U64) any) (*str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	id := m.state.Snapshot().Streams.Opened + 1
+	snapshot := m.state.Snapshot()
+	if !isWS && snapshot.Phase == sessionstate.Draining && m.carrier.Err() == nil {
+		return nil, ErrDrainingBeforeSend
+	}
+	id := snapshot.Streams.Opened + 1
 	_, err := m.send(frame(v1.U64(id)))
 	if errors.Is(err, sessionstate.ErrCapacity) {
 		return nil, ErrBusy
@@ -101,14 +108,28 @@ func (m *Mux) open(ctx context.Context, isWS bool, frame func(v1.U64) any) (*str
 }
 
 // RoundTrip forwards an ordinary HTTP request once over the registered tunnel.
-func (m *Mux) RoundTrip(req *http.Request) (response *http.Response, err error) {
+func (m *Mux) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := m.RoundTripUnlessDraining(req)
+	if err == ErrDrainingBeforeSend {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, sessionstate.ErrState
+	}
+	return response, err
+}
+
+// RoundTripUnlessDraining preserves the untouched request body only when returning
+// ErrDrainingBeforeSend. The caller can then select a ready replica. On every
+// other path it has the same ownership contract as RoundTrip.
+func (m *Mux) RoundTripUnlessDraining(req *http.Request) (response *http.Response, err error) {
 	body := io.ReadCloser(http.NoBody)
 	if req != nil && req.Body != nil {
 		body = req.Body
 	}
 	started := false
 	defer func() {
-		if !started {
+		if !started && err != ErrDrainingBeforeSend {
 			_ = body.Close()
 		}
 	}()

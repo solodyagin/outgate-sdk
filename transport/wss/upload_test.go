@@ -321,3 +321,33 @@ func TestWSSRejectsAmbiguousUploadFraming(t *testing.T) {
 		}
 	}
 }
+
+func TestDrainRejectionPreservesUnsentHTTPBody(t *testing.T) {
+	ctx, gateway, service := uploadMuxPair(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request opened after the drain fence")
+	}))
+	must(t, service.BeginDrain(time.Now().Add(3*time.Second)))
+	waitUploadState(t, ctx, func() bool { return gateway.Snapshot().Phase == sessionstate.Draining })
+	body := &blockedUpload{reading: make(chan struct{}), closed: make(chan struct{}), exited: make(chan struct{})}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://app.test/upload", body)
+	must(t, err)
+	response, err := gateway.RoundTripUnlessDraining(req)
+	if response != nil || err != ErrDrainingBeforeSend || gateway.Snapshot().Streams.Opened != 0 {
+		t.Fatalf("drain rejection: response=%v error=%v", response, err)
+	}
+	select {
+	case <-body.reading:
+		t.Fatal("drain rejection read the request body")
+	case <-body.closed:
+		t.Fatal("drain rejection closed the request body")
+	default:
+	}
+	if _, err = gateway.RoundTrip(req); !errors.Is(err, sessionstate.ErrState) {
+		t.Fatalf("ordinary RoundTrip changed its error: %v", err)
+	}
+	select {
+	case <-body.closed:
+	default:
+		t.Fatal("ordinary RoundTrip did not close the rejected body")
+	}
+}
