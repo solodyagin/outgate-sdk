@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +64,79 @@ func (b *blockedUpload) Read([]byte) (int, error) {
 func (b *blockedUpload) Close() error {
 	b.closeOnce.Do(func() { close(b.closed) })
 	return nil
+}
+
+func TestWSSDisconnectDoesNotReplayUpload(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		name, wantCalls := "after full body", int32(1)
+		if before {
+			name, wantCalls = "before request", 0
+		}
+		t.Run(name, func(t *testing.T) {
+			var calls, rewinds atomic.Int32
+			received := make(chan struct{})
+			const payload = "operation payload"
+			ctx, gateway, service := uploadMuxPair(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) != 1 {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != payload || r.Header.Get("Idempotency-Key") != "application-key" {
+					t.Errorf("wrong operation received: body=%q error=%v", body, err)
+				}
+				close(received)
+				<-r.Context().Done()
+			}))
+			disconnect := func() {
+				t.Helper()
+				must(t, service.carrier.conn.Close())
+				select {
+				case <-gateway.Done():
+				case <-ctx.Done():
+					t.Fatal("gateway did not observe the WSS disconnect")
+				}
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://app.test/operation", strings.NewReader(payload))
+			must(t, err)
+			req.Header.Set("Idempotency-Key", "application-key")
+			req.GetBody = func() (io.ReadCloser, error) {
+				rewinds.Add(1)
+				return io.NopCloser(strings.NewReader(payload)), nil
+			}
+			if before {
+				disconnect()
+			}
+			result := make(chan error, 1)
+			go func() {
+				response, err := gateway.RoundTrip(req)
+				if response != nil {
+					_ = response.Body.Close()
+				}
+				result <- err
+			}()
+			if !before {
+				select {
+				case <-received:
+				case <-ctx.Done():
+					t.Fatal("handler did not receive the upload")
+				}
+				disconnect()
+			}
+			select {
+			case err := <-result:
+				if err == nil || ctx.Err() != nil {
+					t.Fatalf("expected a WSS disconnect, got %v (context: %v)", err, ctx.Err())
+				}
+			case <-ctx.Done():
+				t.Fatal("RoundTrip did not return after disconnect")
+			}
+			service.Wait()
+			if calls.Load() != wantCalls || rewinds.Load() != 0 {
+				t.Fatalf("handler calls=%d want=%d body replays=%d", calls.Load(), wantCalls, rewinds.Load())
+			}
+		})
+	}
 }
 
 func TestEarlyResponseStopsWSSUpload(t *testing.T) {

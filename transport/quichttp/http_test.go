@@ -369,33 +369,121 @@ func TestCapacityHeldThroughUploadAndReleasedOnClose(t *testing.T) {
 	}
 }
 
+func TestClosedQUICSessionDoesNotDispatchRequest(t *testing.T) {
+	var invoked, replayed, completed atomic.Int32
+	gateway, _, peer, carrier := session(t, 2, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		invoked.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	must(t, peer.Close())
+	await(t, carrier.Done())
+
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	r := request(t, t.Context(), http.MethodPost, "/operation", reader)
+	r.Header.Set("Idempotency-Key", "does-not-authorize-retry")
+	r.GetBody = func() (io.ReadCloser, error) {
+		replayed.Add(1)
+		return io.NopCloser(bytes.NewBufferString("body")), nil
+	}
+	if response, err := gateway.RoundTripWithCompletion(r, func() { completed.Add(1) }); err == nil {
+		response.Body.Close()
+		t.Fatal("closed session accepted a request")
+	}
+	if invoked.Load() != 0 || replayed.Load() != 0 || completed.Load() != 1 || gateway.next != 0 {
+		t.Fatalf("handler calls=%d body replays=%d completions=%d allocated IDs=%d", invoked.Load(), replayed.Load(), completed.Load(), gateway.next)
+	}
+	write := make(chan error, 1)
+	go func() {
+		_, err := writer.Write([]byte("body"))
+		write <- err
+	}()
+	if err := await(t, write); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("pre-dispatch failure did not close request body: %v", err)
+	}
+}
+
 func TestResetNeverRetriesOrReplaysBody(t *testing.T) {
-	for _, method := range []string{"GET", "HEAD", "OPTIONS", "POST"} {
-		t.Run(method, func(t *testing.T) {
+	for _, test := range []struct {
+		name, method, body string
+		readPrefix         string
+	}{
+		{name: "GET headers", method: http.MethodGet},
+		{name: "HEAD headers", method: http.MethodHead},
+		{name: "OPTIONS headers", method: http.MethodOptions},
+		{name: "POST partial body", method: http.MethodPost, body: "body tail", readPrefix: "body"},
+		{name: "POST full body", method: http.MethodPost, body: "body tail", readPrefix: "body tail"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			var invoked, replayed atomic.Int32
 			g, _, _, _ := session(t, 2, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/reset" {
-					invoked.Add(1)
-					panic(http.ErrAbortHandler)
+				if r.URL.Path != "/reset" {
+					w.WriteHeader(http.StatusNoContent)
+					return
 				}
-				w.WriteHeader(204)
+				if invoked.Add(1) != 1 {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				prefix := make([]byte, len(test.readPrefix))
+				if _, err := io.ReadFull(r.Body, prefix); err != nil || string(prefix) != test.readPrefix {
+					t.Errorf("request body prefix = %q, error = %v", prefix, err)
+				}
+				if test.readPrefix == test.body && test.body != "" {
+					if _, err := io.Copy(io.Discard, r.Body); err != nil {
+						t.Errorf("waiting for request EOF: %v", err)
+					}
+				}
+				panic(http.ErrAbortHandler)
 			}))
-			r := request(t, t.Context(), method, "/reset", bytes.NewBufferString("body"))
-			r.GetBody = func() (io.ReadCloser, error) {
-				replayed.Add(1)
-				return io.NopCloser(bytes.NewBufferString("body")), nil
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var body io.Reader
+			if test.body != "" {
+				body = bytes.NewBufferString(test.body)
 			}
-			r.Header.Set("Idempotency-Key", "does-not-authorize-retry")
-			if response, err := g.RoundTrip(r); err == nil {
+			var prefixWritten <-chan error
+			if test.readPrefix != test.body {
+				reader, writer := io.Pipe()
+				defer writer.Close()
+				body = reader
+				written := make(chan error, 1)
+				prefixWritten = written
+				go func() {
+					_, err := writer.Write([]byte(test.readPrefix))
+					written <- err
+					// Leave the tail unsent until the peer resets the stream.
+				}()
+			}
+			r := request(t, ctx, test.method, "/reset", body)
+			if test.body != "" {
+				r.ContentLength = int64(len(test.body))
+				r.GetBody = func() (io.ReadCloser, error) {
+					replayed.Add(1)
+					return io.NopCloser(bytes.NewBufferString(test.body)), nil
+				}
+				r.Header.Set("Idempotency-Key", "does-not-authorize-retry")
+			}
+			completed := make(chan struct{})
+			if response, err := g.RoundTripWithCompletion(r, func() { close(completed) }); err == nil {
 				response.Body.Close()
 				t.Fatal("reset succeeded")
+			} else {
+				var reset *http3.Error
+				if !errors.As(err, &reset) || !reset.Remote {
+					t.Fatalf("expected remote HTTP/3 reset, got %v", err)
+				}
 			}
-			if invoked.Load() != 1 || replayed.Load() != 0 {
-				t.Fatal("request retried", invoked.Load(), replayed.Load())
+			await(t, completed)
+			if prefixWritten != nil {
+				must(t, await(t, prefixWritten))
 			}
-			response, err := g.RoundTrip(request(t, t.Context(), "GET", "/healthy", nil))
+			response, err := g.RoundTrip(request(t, ctx, "GET", "/healthy", nil))
 			must(t, err)
 			drain(t, response)
+			if invoked.Load() != 1 || replayed.Load() != 0 || response.StatusCode != http.StatusNoContent {
+				t.Fatalf("handler calls=%d body replays=%d neighbor status=%d", invoked.Load(), replayed.Load(), response.StatusCode)
+			}
 		})
 	}
 }

@@ -30,8 +30,13 @@ func serviceHTTPKey() HMACKey {
 
 func serviceHTTPServer(t *testing.T, e *dialEnvironment, handler http.Handler) *httptest.Server {
 	t.Helper()
+	return serviceHTTPServerWithHandshake(t, e, handler, nil)
+}
+
+func serviceHTTPServerWithHandshake(t *testing.T, e *dialEnvironment, handler http.Handler, handshake func(*tls.ClientHelloInfo) (*tls.Config, error)) *httptest.Server {
+	t.Helper()
 	server := httptest.NewUnstartedServer(handler)
-	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, Certificates: []tls.Certificate{e.server}, ClientCAs: e.config.ClientRoots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}}
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, Certificates: []tls.Certificate{e.server}, ClientCAs: e.config.ClientRoots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}, GetConfigForClient: handshake}
 	server.StartTLS()
 	t.Cleanup(server.Close)
 	return server
@@ -277,6 +282,51 @@ func TestServiceHTTPNoRedirect(t *testing.T) {
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusTemporaryRedirect || hits.Load() != 1 {
 		t.Fatal("followed redirect")
+	}
+}
+
+func TestServiceHTTPHandshakeDisconnectBeforeRequest(t *testing.T) {
+	e := dialEnv(t)
+	var handshakes, operations, probes, rewinds atomic.Int32
+	server := serviceHTTPServerWithHandshake(t, e, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		verifyHTTPCall(t, e, r)
+		if r.URL.Path == "/operation" {
+			operations.Add(1)
+		} else {
+			probes.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if handshakes.Add(1) == 1 {
+			_ = hello.Conn.Close()
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, nil
+	})
+	c, _ := readyServiceHTTP(t, e, ServiceHTTPConfig{ServerRoots: e.config.ServerRoots, SigningKey: serviceHTTPKey()})
+	client, err := c.ServiceHTTPClient(server.URL)
+	must(t, err)
+	const payload = "operation payload"
+	req := httpRequest(t, http.MethodPost, server.URL+"/operation", strings.NewReader(payload))
+	req.Header.Set("Idempotency-Key", "application-key")
+	req.GetBody = func() (io.ReadCloser, error) {
+		rewinds.Add(1)
+		return io.NopCloser(strings.NewReader(payload)), nil
+	}
+	response, err := client.Do(req)
+	if response != nil {
+		_ = response.Body.Close()
+		t.Fatalf("failed TLS handshake returned HTTP %d", response.StatusCode)
+	}
+	var failure *Error
+	if !errors.As(err, &failure) || failure.Code != TransportFailure {
+		t.Fatalf("handshake error = %v, want TransportFailure", err)
+	}
+	response, err = client.Do(httpRequest(t, http.MethodGet, server.URL+"/probe", nil))
+	must(t, err)
+	must(t, response.Body.Close())
+	if response.StatusCode != http.StatusNoContent || handshakes.Load() != 2 || operations.Load() != 0 || probes.Load() != 1 || rewinds.Load() != 0 {
+		t.Fatalf("handshakes=%d operations=%d probes=%d rewinds=%d status=%d", handshakes.Load(), operations.Load(), probes.Load(), rewinds.Load(), response.StatusCode)
 	}
 }
 
