@@ -20,27 +20,30 @@ type RenewalOptions struct {
 
 // RenewalAuthority binds one exchange to trusted session/grant expiry and a
 // cooperative current-state checker. ExpiresAt is mandatory and immutable.
-// Check must verify the original peer/SPKI, grant, exact HMAC ID AND bytes,
-// recipient session/registration, route/method policy, replay readiness and
-// credential/user revocation freshness (including issuer/sid/jti for users).
-// Capture those original values during BindRenewal; never select a replacement
-// route, key, user or session. Copy any mutable data retained by the closure.
+// Check must verify the original peer/SPKI, grant, recipient session/registration,
+// route/method policy and credential revocation freshness. Signed delivery also
+// requires the exact HMAC ID AND bytes, replay readiness and, when present,
+// user revocation freshness (including issuer/sid/jti).
+// Capture those original values during BindRenewal or public HTTP admission.
+// Never select a replacement route, key, user or session. Copy any mutable data
+// retained by the closure.
 // Check must not repeat rate admission, signature/replay commit or dispatch.
 // Return a future freshness lease no later than now+5s and ExpiresAt; the handler
-// rejects leases beyond certificate/JWT bounds; parent cancellation still
-// applies independently. Errors fail closed.
+// enforces certificate/JWT bounds and parent cancellation independently.
+// Errors fail closed.
 // The runtime must keep all borrowed stores alive until Handler.Shutdown returns.
 type RenewalAuthority struct {
 	ExpiresAt time.Time
-	// FreshUntil optionally tightens the initial Authorize lease using the state
-	// observed during binding. It must be future and no later than now+5s.
+	// FreshUntil is required for ordinary public HTTP renewal. For signed
+	// delivery it optionally tightens the initial Authorize lease. When set,
+	// it must be future and no later than now+5s.
 	FreshUntil time.Time
 	Check      func(context.Context) (time.Time, error)
 }
 
 // SecurityRenewal reserves capacity for incoming exchange renewal. It must not
-// be copied. Enable it explicitly with HandlerConfig.Renewal, BindRenewal and
-// NativeExpiry.
+// be copied. Configure it explicitly for signed delivery, a public session or
+// ordinary public HTTP with native expiry.
 // It starts no goroutines, timers or queues.
 type SecurityRenewal struct {
 	mu             sync.Mutex

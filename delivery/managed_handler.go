@@ -29,6 +29,11 @@ func NewManagedHandler(config HandlerConfig, next http.Handler) (*Handler, error
 	}
 	if config.Public != nil {
 		public := *config.Public
+		if public.HTTPRenewal != nil {
+			renewal := *public.HTTPRenewal
+			renewal.Paths = slices.Clone(renewal.Paths)
+			public.HTTPRenewal = &renewal
+		}
 		if public.Session != nil {
 			session := *public.Session
 			session.Paths = slices.Clone(session.Paths)

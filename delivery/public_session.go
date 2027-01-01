@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -184,7 +183,7 @@ func (c HandlerConfig) servePublicSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := slot.bindPublicSession(id.Issuer, id.SessionID); err != nil {
-		rejectPublicSessionCapacity(w, err)
+		rejectPublicCapacity(w, err)
 		return
 	}
 	recheck := func(ctx context.Context) (time.Time, error) {
@@ -228,11 +227,4 @@ func (c HandlerConfig) servePublicSession(w http.ResponseWriter, r *http.Request
 
 func (c *PublicSessionConfig) matches(path string) bool {
 	return c != nil && (slices.Contains(c.Paths, path) || slices.Contains(c.WebSocketPaths, path))
-}
-
-func rejectPublicSessionCapacity(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrRateLimited) {
-		w.Header().Set("Retry-After", "1")
-	}
-	reject(w, err)
 }

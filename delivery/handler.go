@@ -82,7 +82,8 @@ func NewHandler(config HandlerConfig, next http.Handler) (http.Handler, error) {
 }
 
 func validateHandler(config HandlerConfig, next http.Handler) error {
-	if config.Public != nil && (config.Public.Authorize == nil || !config.NativeExpiry || config.StripPrefix || !config.Public.Session.valid()) {
+	if config.Public != nil && (config.Public.Authorize == nil || !config.NativeExpiry || config.StripPrefix ||
+		!config.Public.Session.valid() || !config.Public.HTTPRenewal.valid(config.Public.Session)) {
 		return ErrDelivery
 	}
 	if next == nil || config.Verifier == nil || config.Verifier.leg != httpsig.Gateway ||
