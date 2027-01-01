@@ -19,6 +19,10 @@ const (
 	CodeAuthFailed        quic.ApplicationErrorCode = 0x4f475401
 	CodeProtocol          quic.ApplicationErrorCode = 0x4f475408
 	CodeCredentialRevoked quic.ApplicationErrorCode = 0x4f47540b
+	CodeDuplicateInstance quic.ApplicationErrorCode = 0x4f475406
+	CodeQuotaExceeded     quic.ApplicationErrorCode = 0x4f475407
+	CodeServerShutdown    quic.ApplicationErrorCode = 0x4f475409
+	CodeStateUnavailable  quic.ApplicationErrorCode = 0x4f47540a
 )
 
 var ErrSecurity = errors.New("outgate: unverified QUIC security profile")
@@ -268,13 +272,13 @@ func rejectionCode(code string) quic.ApplicationErrorCode {
 	case "path_conflict":
 		return 0x4f475405
 	case "duplicate_instance":
-		return 0x4f475406
+		return CodeDuplicateInstance
 	case "quota_exceeded":
-		return 0x4f475407
+		return CodeQuotaExceeded
 	case "server_shutdown":
-		return 0x4f475409
+		return CodeServerShutdown
 	case "state_unavailable":
-		return 0x4f47540a
+		return CodeStateUnavailable
 	case "credential_revoked":
 		return CodeCredentialRevoked
 	default:

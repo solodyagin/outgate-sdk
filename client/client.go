@@ -711,7 +711,16 @@ func classify(err error) (*Error, bool) {
 		if app.ErrorCode == quiccontrol.CodeProtocol {
 			return &Error{Code: ProtocolFailure, cause: err}, false
 		}
-		return &Error{Code: TransportFailure, cause: err}, app.Remote && (app.ErrorCode == quiccontrol.CodeNormal || app.ErrorCode == 0x4f475409)
+		// A registration rejection frame can be lost while its connection
+		// close arrives. Preserve the retry decision for known transient
+		// codes. Run starts a new registration and never replays a request.
+		switch app.ErrorCode {
+		case quiccontrol.CodeNormal, quiccontrol.CodeDuplicateInstance, quiccontrol.CodeQuotaExceeded,
+			quiccontrol.CodeServerShutdown, quiccontrol.CodeStateUnavailable:
+			return &Error{Code: TransportFailure, cause: err}, app.Remote
+		default:
+			return &Error{Code: TransportFailure, cause: err}, false
+		}
 	}
 	var rejection *quiccontrol.Rejection
 	if errors.As(err, &rejection) {

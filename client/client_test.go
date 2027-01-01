@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quic-go/quic-go"
 	"github.com/solodyagin/outgate-sdk/internal/quictest"
 	v1 "github.com/solodyagin/outgate-sdk/protocol/v1"
 	"github.com/solodyagin/outgate-sdk/sessionstate"
@@ -343,6 +344,41 @@ func TestTransientConnectRetryAndFatalFailure(t *testing.T) {
 	err = c.Run(t.Context())
 	if calls.Load() != 3 || err.Error() != "outgate: transport_failure" || c.Status().LastErrorCode != TransportFailure {
 		t.Fatal(err, c.Status(), calls.Load())
+	}
+}
+
+func TestConnectRetryWhenOnlyQUICCloseArrives(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		code   quic.ApplicationErrorCode
+		remote bool
+		want   Code
+		calls  int
+	}{
+		{"duplicate instance", quiccontrol.CodeDuplicateInstance, true, ProtocolFailure, 2},
+		{"quota", quiccontrol.CodeQuotaExceeded, true, ProtocolFailure, 2},
+		{"shutdown", quiccontrol.CodeServerShutdown, true, ProtocolFailure, 2},
+		{"state unavailable", quiccontrol.CodeStateUnavailable, true, ProtocolFailure, 2},
+		{"local close", quiccontrol.CodeStateUnavailable, false, TransportFailure, 1},
+		{"authentication", quiccontrol.CodeAuthFailed, true, SecurityFailure, 1},
+		{"revocation", quiccontrol.CodeCredentialRevoked, true, SecurityFailure, 1},
+		{"unknown", 0x1234, true, TransportFailure, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			c, err := New(config(func(context.Context) (*quiccontrol.Carrier, quicsession.Options, error) {
+				calls++
+				if calls == 1 {
+					return nil, quicsession.Options{}, &quic.ApplicationError{Remote: tc.remote, ErrorCode: tc.code}
+				}
+				return nil, quicsession.Options{}, v1.ErrProtocol
+			}))
+			must(t, err)
+			var failure *Error
+			if err := c.Run(t.Context()); !errors.As(err, &failure) || failure.Code != tc.want || calls != tc.calls {
+				t.Fatalf("Run = %v, connect calls = %d, want %v and %d", err, calls, tc.want, tc.calls)
+			}
+		})
 	}
 }
 
